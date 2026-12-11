@@ -1,0 +1,2204 @@
+[
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 1.15,
+        "sbb": 0.817,
+        "total": 1.967
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 25.17
+      }
+    },
+    "booking": {
+      "booking_id": "BK-683206",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-13ed",
+      "login_method": "apple",
+      "travelcard": "half",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:01:51+01:00",
+      "total_chf": 50.4
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 23.9,
+        "amount_chf": 23.9,
+        "co2_kg": 1.15,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 26.5,
+        "co2_kg": 0.817,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-683206-ev1",
+        "booking_id": "BK-683206",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:01:51+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 50.4,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-683206-ev2",
+        "booking_id": "BK-683206",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:01:51+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 26.5,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-683206-ev3",
+        "booking_id": "BK-683206",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:01:51+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.33,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.827,
+        "sbb": 0.421,
+        "total": 1.248
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 15
+      }
+    },
+    "booking": {
+      "booking_id": "BK-729930",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-c168",
+      "login_method": "apple",
+      "travelcard": "half",
+      "promo_percent": 10,
+      "promo_chf": 1.65,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:05:11+01:00",
+      "total_chf": 26.9
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 16.65,
+        "amount_chf": 15,
+        "co2_kg": 0.827,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 11.9,
+        "co2_kg": 0.421,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-729930-ev1",
+        "booking_id": "BK-729930",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:05:11+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 26.9,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-729930-ev2",
+        "booking_id": "BK-729930",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:05:11+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 15,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 3.49,
+        "sbb": 0.709,
+        "total": 4.199
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-249431",
+      "system": "vertt",
+      "status": "cancelled",
+      "customer": "demo-d92c",
+      "login_method": "swisspass",
+      "travelcard": "ga",
+      "promo_percent": 20,
+      "promo_chf": 11.6,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:08:47+01:00",
+      "total_chf": 46.5
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 58.1,
+        "amount_chf": 46.5,
+        "co2_kg": 3.49,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 0.709,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-249431-ev1",
+        "booking_id": "BK-249431",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:08:47+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 46.5,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-249431-ev2",
+        "booking_id": "BK-249431",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:08:56+01:00",
+        "event_type": "refund",
+        "payer": "Vertt",
+        "payee": "customer",
+        "amount_chf": 46.5,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-249431-ev1"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 1.001,
+        "sbb": 1.008,
+        "total": 2.009
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 20.4
+      }
+    },
+    "booking": {
+      "booking_id": "BK-499566",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-d379",
+      "login_method": "google",
+      "travelcard": "ga",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:11:21+01:00",
+      "total_chf": 20.4
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 20.4,
+        "amount_chf": 20.4,
+        "co2_kg": 1.001,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 1.008,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-499566-ev1",
+        "booking_id": "BK-499566",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:11:21+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 20.4,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-499566-ev2",
+        "booking_id": "BK-499566",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:11:21+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 20.4,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.478,
+        "sbb": 0.399,
+        "total": 2.877
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 23.84
+      }
+    },
+    "booking": {
+      "booking_id": "BK-740256",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-642c",
+      "login_method": "email",
+      "travelcard": "none",
+      "promo_percent": 5,
+      "promo_chf": 1.85,
+      "payment_method": "visa",
+      "booked_at": "2026-10-26T14:14:14+01:00",
+      "total_chf": 60.45
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 37.2,
+        "amount_chf": 35.35,
+        "co2_kg": 2.478,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 25.1,
+        "co2_kg": 0.399,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-740256-ev1",
+        "booking_id": "BK-740256",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:14:14+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 60.45,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-740256-ev2",
+        "booking_id": "BK-740256",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:14:14+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 25.1,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-740256-ev3",
+        "booking_id": "BK-740256",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:14:14+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.26,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.701,
+        "sbb": 0.733,
+        "total": 1.434
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-388001",
+      "system": "sbb",
+      "status": "cancelled",
+      "customer": "demo-90aa",
+      "login_method": "google",
+      "travelcard": "none",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "google_pay",
+      "booked_at": "2026-10-26T14:16:07+01:00",
+      "total_chf": 81.9
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 16.3,
+        "amount_chf": 16.3,
+        "co2_kg": 0.701,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 65.6,
+        "co2_kg": 0.733,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-388001-ev1",
+        "booking_id": "BK-388001",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:16:07+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 81.9,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-388001-ev2",
+        "booking_id": "BK-388001",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:16:07+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 16.3,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-388001-ev3",
+        "booking_id": "BK-388001",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:16:11+01:00",
+        "event_type": "refund",
+        "payer": "SBB",
+        "payee": "customer",
+        "amount_chf": 81.9,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-388001-ev1"
+      },
+      {
+        "event_id": "BK-388001-ev4",
+        "booking_id": "BK-388001",
+        "seq": 4,
+        "timestamp": "2026-10-26T14:16:11+01:00",
+        "event_type": "reversal",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 16.3,
+        "reason": "Reversal of b2b_transfer",
+        "refers_to_event": "BK-388001-ev2"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.863,
+        "sbb": 1.024,
+        "total": 1.887
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 29.21
+      }
+    },
+    "booking": {
+      "booking_id": "BK-171914",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-ae4d",
+      "login_method": "swisspass",
+      "travelcard": "half",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:17:50+01:00",
+      "total_chf": 50.05
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 19.3,
+        "amount_chf": 19.3,
+        "co2_kg": 0.863,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 30.75,
+        "co2_kg": 1.024,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-171914-ev1",
+        "booking_id": "BK-171914",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:17:50+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 50.05,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-171914-ev2",
+        "booking_id": "BK-171914",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:17:50+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 30.75,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-171914-ev3",
+        "booking_id": "BK-171914",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:17:50+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.54,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 3.201,
+        "sbb": 0.4,
+        "total": 3.601
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 11.92
+      }
+    },
+    "booking": {
+      "booking_id": "BK-667103",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-b4b7",
+      "login_method": "email",
+      "travelcard": "half",
+      "promo_percent": 5,
+      "promo_chf": 2.8,
+      "payment_method": "postfinance",
+      "booked_at": "2026-10-26T14:19:25+01:00",
+      "total_chf": 66.25
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 56.5,
+        "amount_chf": 53.7,
+        "co2_kg": 3.201,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 12.55,
+        "co2_kg": 0.4,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-667103-ev1",
+        "booking_id": "BK-667103",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:19:25+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 66.25,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-667103-ev2",
+        "booking_id": "BK-667103",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:19:25+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 12.55,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-667103-ev3",
+        "booking_id": "BK-667103",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:19:25+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 0.63,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.705,
+        "sbb": 0.828,
+        "total": 1.533
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 50.35
+      }
+    },
+    "booking": {
+      "booking_id": "BK-399992",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-70bf",
+      "login_method": "apple",
+      "travelcard": "none",
+      "promo_percent": 10,
+      "promo_chf": 2,
+      "payment_method": "paypal",
+      "booked_at": "2026-10-26T14:27:03+01:00",
+      "total_chf": 70.95
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 53,
+        "co2_kg": 0.828,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 19.95,
+        "amount_chf": 17.95,
+        "co2_kg": 0.705,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-399992-ev1",
+        "booking_id": "BK-399992",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:27:03+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 70.95,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-399992-ev2",
+        "booking_id": "BK-399992",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:27:03+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 53,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-399992-ev3",
+        "booking_id": "BK-399992",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:27:03+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 2.65,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.45,
+        "sbb": 0.781,
+        "total": 1.231
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-840208",
+      "system": "sbb",
+      "status": "cancelled",
+      "customer": "demo-88b9",
+      "login_method": "swisspass",
+      "travelcard": "none",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:35:06+01:00",
+      "total_chf": 61.5
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 49.1,
+        "co2_kg": 0.781,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 12.4,
+        "amount_chf": 12.4,
+        "co2_kg": 0.45,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-840208-ev1",
+        "booking_id": "BK-840208",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:35:06+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 61.5,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-840208-ev2",
+        "booking_id": "BK-840208",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:35:06+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 12.4,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-840208-ev3",
+        "booking_id": "BK-840208",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:35:16+01:00",
+        "event_type": "refund",
+        "payer": "SBB",
+        "payee": "customer",
+        "amount_chf": 61.5,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-840208-ev1"
+      },
+      {
+        "event_id": "BK-840208-ev4",
+        "booking_id": "BK-840208",
+        "seq": 4,
+        "timestamp": "2026-10-26T14:35:16+01:00",
+        "event_type": "reversal",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 12.4,
+        "reason": "Reversal of b2b_transfer",
+        "refers_to_event": "BK-840208-ev2"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.783,
+        "sbb": 1.388,
+        "total": 2.171
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 32.3
+      }
+    },
+    "booking": {
+      "booking_id": "BK-131938",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-11e6",
+      "login_method": "google",
+      "travelcard": "half",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:36:16+01:00",
+      "total_chf": 49.4
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 34,
+        "co2_kg": 1.388,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 15.4,
+        "amount_chf": 15.4,
+        "co2_kg": 0.783,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-131938-ev1",
+        "booking_id": "BK-131938",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:36:16+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 49.4,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-131938-ev2",
+        "booking_id": "BK-131938",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:36:16+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 34,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-131938-ev3",
+        "booking_id": "BK-131938",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:36:16+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.7,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.58,
+        "sbb": 0.972,
+        "total": 3.552
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 38
+      }
+    },
+    "booking": {
+      "booking_id": "BK-550796",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-fc5f",
+      "login_method": "apple",
+      "travelcard": "ga",
+      "promo_percent": 20,
+      "promo_chf": 9.5,
+      "payment_method": "visa",
+      "booked_at": "2026-10-26T14:37:42+01:00",
+      "total_chf": 38
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 0.972,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 47.5,
+        "amount_chf": 38,
+        "co2_kg": 2.58,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-550796-ev1",
+        "booking_id": "BK-550796",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:37:42+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 38,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-550796-ev2",
+        "booking_id": "BK-550796",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:37:42+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 38,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 1.038,
+        "sbb": 0.629,
+        "total": 1.667
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-764527",
+      "system": "vertt",
+      "status": "cancelled",
+      "customer": "demo-4b97",
+      "login_method": "swisspass",
+      "travelcard": "none",
+      "promo_percent": 10,
+      "promo_chf": 2.35,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:39:02+01:00",
+      "total_chf": 45.4
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 24,
+        "co2_kg": 0.629,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 23.75,
+        "amount_chf": 21.4,
+        "co2_kg": 1.038,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-764527-ev1",
+        "booking_id": "BK-764527",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:39:02+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 45.4,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-764527-ev2",
+        "booking_id": "BK-764527",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:39:02+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 24,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-764527-ev3",
+        "booking_id": "BK-764527",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:39:02+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.2,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-764527-ev4",
+        "booking_id": "BK-764527",
+        "seq": 4,
+        "timestamp": "2026-10-26T14:39:10+01:00",
+        "event_type": "refund",
+        "payer": "Vertt",
+        "payee": "customer",
+        "amount_chf": 45.4,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-764527-ev1"
+      },
+      {
+        "event_id": "BK-764527-ev5",
+        "booking_id": "BK-764527",
+        "seq": 5,
+        "timestamp": "2026-10-26T14:39:10+01:00",
+        "event_type": "reversal",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 24,
+        "reason": "Reversal of b2b_transfer",
+        "refers_to_event": "BK-764527-ev2"
+      },
+      {
+        "event_id": "BK-764527-ev6",
+        "booking_id": "BK-764527",
+        "seq": 6,
+        "timestamp": "2026-10-26T14:39:10+01:00",
+        "event_type": "reversal",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 1.2,
+        "reason": "Reversal of commission",
+        "refers_to_event": "BK-764527-ev3"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.401,
+        "sbb": 0.895,
+        "total": 1.296
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 10.2
+      }
+    },
+    "booking": {
+      "booking_id": "BK-823239",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-ae98",
+      "login_method": "google",
+      "travelcard": "half",
+      "promo_percent": 5,
+      "promo_chf": 0.55,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:40:58+01:00",
+      "total_chf": 33.7
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 23.5,
+        "co2_kg": 0.895,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 10.75,
+        "amount_chf": 10.2,
+        "co2_kg": 0.401,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-823239-ev1",
+        "booking_id": "BK-823239",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:40:58+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 33.7,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-823239-ev2",
+        "booking_id": "BK-823239",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:40:58+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 10.2,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.273,
+        "sbb": 1.503,
+        "total": 3.776
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 44.89
+      }
+    },
+    "booking": {
+      "booking_id": "BK-267063",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-32d0",
+      "login_method": "google",
+      "travelcard": "half",
+      "promo_percent": 10,
+      "promo_chf": 4.25,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:43:19+01:00",
+      "total_chf": 85.7
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 47.25,
+        "co2_kg": 1.503,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 42.7,
+        "amount_chf": 38.45,
+        "co2_kg": 2.273,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-267063-ev1",
+        "booking_id": "BK-267063",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:43:19+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 85.7,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-267063-ev2",
+        "booking_id": "BK-267063",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:43:19+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 47.25,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-267063-ev3",
+        "booking_id": "BK-267063",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:43:19+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 2.36,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.942,
+        "sbb": 0.579,
+        "total": 1.521
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-340045",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-869c",
+      "login_method": "swisspass",
+      "travelcard": "ga",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "apple_pay",
+      "booked_at": "2026-10-26T14:44:34+01:00",
+      "total_chf": 19.45
+    },
+    "legs": [
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 0.579,
+        "seq": 1
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 19.45,
+        "amount_chf": 19.45,
+        "co2_kg": 0.942,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-340045-ev1",
+        "booking_id": "BK-340045",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:44:34+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 19.45,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.171,
+        "sbb": 0.652,
+        "total": 2.823
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 38.95
+      }
+    },
+    "booking": {
+      "booking_id": "BK-607173",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-28e5",
+      "login_method": "apple",
+      "travelcard": "none",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "apple_pay",
+      "booked_at": "2026-10-26T14:45:46+01:00",
+      "total_chf": 92.7
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 20.75,
+        "amount_chf": 20.75,
+        "co2_kg": 0.884,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 41,
+        "co2_kg": 0.652,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 30.95,
+        "amount_chf": 30.95,
+        "co2_kg": 1.287,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-607173-ev1",
+        "booking_id": "BK-607173",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:45:46+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 92.7,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-607173-ev2",
+        "booking_id": "BK-607173",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:45:46+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 41,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-607173-ev3",
+        "booking_id": "BK-607173",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:45:46+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 2.05,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 1.651,
+        "sbb": 0.828,
+        "total": 2.479
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 30.55
+      }
+    },
+    "booking": {
+      "booking_id": "BK-238125",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-a26a",
+      "login_method": "email",
+      "travelcard": "half",
+      "promo_percent": 20,
+      "promo_chf": 7.65,
+      "payment_method": "visa",
+      "booked_at": "2026-10-26T14:47:01+01:00",
+      "total_chf": 49.95
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 27.15,
+        "amount_chf": 21.7,
+        "co2_kg": 1.239,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 19.4,
+        "co2_kg": 0.828,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 11.05,
+        "amount_chf": 8.85,
+        "co2_kg": 0.412,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-238125-ev1",
+        "booking_id": "BK-238125",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:47:01+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 49.95,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-238125-ev2",
+        "booking_id": "BK-238125",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:47:01+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 30.55,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.744,
+        "sbb": 0.421,
+        "total": 1.165
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 11.3
+      }
+    },
+    "booking": {
+      "booking_id": "BK-237253",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-6fb3",
+      "login_method": "google",
+      "travelcard": "half",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:48:01+01:00",
+      "total_chf": 34.9
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 13,
+        "amount_chf": 13,
+        "co2_kg": 0.545,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 11.9,
+        "co2_kg": 0.421,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 10,
+        "amount_chf": 10,
+        "co2_kg": 0.199,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-237253-ev1",
+        "booking_id": "BK-237253",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:48:01+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 34.9,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-237253-ev2",
+        "booking_id": "BK-237253",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:48:01+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 11.9,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-237253-ev3",
+        "booking_id": "BK-237253",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:48:01+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 0.6,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.963,
+        "sbb": 0.886,
+        "total": 3.849
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-202492",
+      "system": "sbb",
+      "status": "cancelled",
+      "customer": "demo-e481",
+      "login_method": "email",
+      "travelcard": "half",
+      "promo_percent": 5,
+      "promo_chf": 3.8,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:49:24+01:00",
+      "total_chf": 97.75
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 14.4,
+        "amount_chf": 13.7,
+        "co2_kg": 0.548,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 25.05,
+        "co2_kg": 0.886,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 62.1,
+        "amount_chf": 59,
+        "co2_kg": 2.415,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-202492-ev1",
+        "booking_id": "BK-202492",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:49:24+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 97.75,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-202492-ev2",
+        "booking_id": "BK-202492",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:49:24+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 72.7,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-202492-ev3",
+        "booking_id": "BK-202492",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:49:28+01:00",
+        "event_type": "refund",
+        "payer": "SBB",
+        "payee": "customer",
+        "amount_chf": 97.75,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-202492-ev1"
+      },
+      {
+        "event_id": "BK-202492-ev4",
+        "booking_id": "BK-202492",
+        "seq": 4,
+        "timestamp": "2026-10-26T14:49:28+01:00",
+        "event_type": "reversal",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 72.7,
+        "reason": "Reversal of b2b_transfer",
+        "refers_to_event": "BK-202492-ev2"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.772,
+        "sbb": 0.421,
+        "total": 1.193
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-469928",
+      "system": "vertt",
+      "status": "cancelled",
+      "customer": "demo-b1c7",
+      "login_method": "swisspass",
+      "travelcard": "ga",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "invoice",
+      "booked_at": "2026-10-26T14:50:41+01:00",
+      "total_chf": 21.65
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 11.65,
+        "amount_chf": 11.65,
+        "co2_kg": 0.434,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 0.421,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 10,
+        "amount_chf": 10,
+        "co2_kg": 0.338,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-469928-ev1",
+        "booking_id": "BK-469928",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:50:41+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 21.65,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-469928-ev2",
+        "booking_id": "BK-469928",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:50:45+01:00",
+        "event_type": "refund",
+        "payer": "Vertt",
+        "payee": "customer",
+        "amount_chf": 21.65,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-469928-ev1"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 4.196,
+        "sbb": 0.95,
+        "total": 5.146
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 69.1
+      }
+    },
+    "booking": {
+      "booking_id": "BK-436003",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-36af",
+      "login_method": "google",
+      "travelcard": "ga",
+      "promo_percent": 5,
+      "promo_chf": 3.65,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:51:50+01:00",
+      "total_chf": 69.1
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 44.7,
+        "amount_chf": 42.45,
+        "co2_kg": 2.332,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 0,
+        "co2_kg": 0.95,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 28.05,
+        "amount_chf": 26.65,
+        "co2_kg": 1.864,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-436003-ev1",
+        "booking_id": "BK-436003",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:51:50+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 69.1,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-436003-ev2",
+        "booking_id": "BK-436003",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:51:50+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 69.1,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 3.779,
+        "sbb": 1.031,
+        "total": 4.81
+      },
+      "settlement": {
+        "payer": null,
+        "payee": null,
+        "amount_chf": 0
+      }
+    },
+    "booking": {
+      "booking_id": "BK-398775",
+      "system": "vertt",
+      "status": "cancelled",
+      "customer": "demo-ce74",
+      "login_method": "google",
+      "travelcard": "half",
+      "promo_percent": 20,
+      "promo_chf": 13.5,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:52:58+01:00",
+      "total_chf": 86.25
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 21.7,
+        "amount_chf": 17.35,
+        "co2_kg": 0.901,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 32.4,
+        "co2_kg": 1.031,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 45.65,
+        "amount_chf": 36.5,
+        "co2_kg": 2.878,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-398775-ev1",
+        "booking_id": "BK-398775",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:52:58+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 86.25,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-398775-ev2",
+        "booking_id": "BK-398775",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:52:58+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 32.4,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-398775-ev3",
+        "booking_id": "BK-398775",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:52:58+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 1.62,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-398775-ev4",
+        "booking_id": "BK-398775",
+        "seq": 4,
+        "timestamp": "2026-10-26T14:53:02+01:00",
+        "event_type": "refund",
+        "payer": "Vertt",
+        "payee": "customer",
+        "amount_chf": 86.25,
+        "reason": "Journey cancelled, full refund",
+        "refers_to_event": "BK-398775-ev1"
+      },
+      {
+        "event_id": "BK-398775-ev5",
+        "booking_id": "BK-398775",
+        "seq": 5,
+        "timestamp": "2026-10-26T14:53:02+01:00",
+        "event_type": "reversal",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 32.4,
+        "reason": "Reversal of b2b_transfer",
+        "refers_to_event": "BK-398775-ev2"
+      },
+      {
+        "event_id": "BK-398775-ev6",
+        "booking_id": "BK-398775",
+        "seq": 6,
+        "timestamp": "2026-10-26T14:53:02+01:00",
+        "event_type": "reversal",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 1.62,
+        "reason": "Reversal of commission",
+        "refers_to_event": "BK-398775-ev3"
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 7.521,
+        "sbb": 0.198,
+        "total": 7.719
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 117.45
+      }
+    },
+    "booking": {
+      "booking_id": "BK-754485",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-1335",
+      "login_method": "email",
+      "travelcard": "half",
+      "promo_percent": 5,
+      "promo_chf": 6.15,
+      "payment_method": "mastercard",
+      "booked_at": "2026-10-26T14:54:29+01:00",
+      "total_chf": 123.75
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 37.2,
+        "amount_chf": 35.35,
+        "co2_kg": 2.119,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 6.3,
+        "co2_kg": 0.198,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 86.4,
+        "amount_chf": 82.1,
+        "co2_kg": 5.402,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-754485-ev1",
+        "booking_id": "BK-754485",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:54:29+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 123.75,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-754485-ev2",
+        "booking_id": "BK-754485",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:54:29+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 117.45,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 1.931,
+        "sbb": 1.382,
+        "total": 3.313
+      },
+      "settlement": {
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 67.83
+      }
+    },
+    "booking": {
+      "booking_id": "BK-120298",
+      "system": "vertt",
+      "status": "paid",
+      "customer": "demo-7fb4",
+      "login_method": "swisspass",
+      "travelcard": "none",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:55:30+01:00",
+      "total_chf": 107.1
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 20.7,
+        "amount_chf": 20.7,
+        "co2_kg": 1.265,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 71.4,
+        "co2_kg": 1.382,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 15,
+        "amount_chf": 15,
+        "co2_kg": 0.666,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-120298-ev1",
+        "booking_id": "BK-120298",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:55:30+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "Vertt",
+        "amount_chf": 107.1,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-120298-ev2",
+        "booking_id": "BK-120298",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:55:30+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "Vertt",
+        "payee": "SBB",
+        "amount_chf": 71.4,
+        "reason": "Train ticket sold by Vertt",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-120298-ev3",
+        "booking_id": "BK-120298",
+        "seq": 3,
+        "timestamp": "2026-10-26T14:55:30+01:00",
+        "event_type": "commission",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 3.57,
+        "reason": "5 % sales commission on the train ticket",
+        "refers_to_event": null
+      }
+    ]
+  },
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 2.875,
+        "sbb": 0.376,
+        "total": 3.251
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 48.45
+      }
+    },
+    "booking": {
+      "booking_id": "BK-525508",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "demo-2b1f",
+      "login_method": "swisspass",
+      "travelcard": "none",
+      "promo_percent": 10,
+      "promo_chf": 5.4,
+      "payment_method": "google_pay",
+      "booked_at": "2026-10-26T14:56:36+01:00",
+      "total_chf": 78.55
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 20.4,
+        "amount_chf": 18.35,
+        "co2_kg": 0.896,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 30.1,
+        "co2_kg": 0.376,
+        "seq": 2
+      },
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 33.45,
+        "amount_chf": 30.1,
+        "co2_kg": 1.979,
+        "seq": 3
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "BK-525508-ev1",
+        "booking_id": "BK-525508",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:56:36+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 78.55,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "BK-525508-ev2",
+        "booking_id": "BK-525508",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:56:36+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 48.45,
+        "reason": "Vertt rides sold by SBB, no commission",
+        "refers_to_event": null
+      }
+    ]
+  }
+]

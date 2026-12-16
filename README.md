@@ -1,13 +1,13 @@
-# Vertt × SBB on-chain settlement prototype
+# On-chain settlement prototype
 
 Prototype for the Innovation Booster project on intermodal booking and settlement between
 Vertt and SBB. Bookings from a sample export (26 bookings) are replayed by a simulator that
 stands in for the intermodal booking app. For each booking it writes:
 
-- the **CO₂ of each completed ride** to the `Co2Registry` smart contract, and
 - the **B2B settlement events** between Vertt and SBB to the `SettlementRegistry` contract.
   This contract nets what the operators owe each other per period and has the debtor pay
-  the net amount in a stablecoin (USDC, treated as 1 USDC = 1 CHF in this prototype).
+  the net amount in a stablecoin (USDC, treated as 1 USDC = 1 CHF in this prototype) and
+- the **CO₂ of each completed ride** to the `Co2Registry` smart contract
 
 A Streamlit dashboard shows what is on chain.
 
@@ -27,7 +27,6 @@ A Streamlit dashboard shows what is on chain.
 - Python 3.11 or newer (tested with 3.14)
 - [Foundry](https://book.getfoundry.sh/getting-started/installation) (`forge`, `anvil`, `cast`):
   `curl -L https://foundry.paradigm.xyz | bash && foundryup`
-- macOS or Linux with bash
 
 ## Setup (once)
 
@@ -72,18 +71,6 @@ ANVIL_PORT=8546 simulator/run_local.sh            # if port 8545 is taken
 Everything is in memory: after Ctrl+C the local chain is gone, and the next start begins
 from scratch.
 
-## Running the parts separately
-
-Useful against an already deployed chain, e.g. Sepolia later on. Copy `.env.example` to
-`.env` and fill in the RPC URL, contract addresses and operator keys. `.env` is
-git-ignored: never commit real keys.
-
-```sh
-.venv/bin/python -m simulator --dry-run   # show the booking timeline, send nothing
-.venv/bin/python -m simulator             # send bookings to the contracts in .env
-.venv/bin/streamlit run explorer/app.py   # dashboard only
-```
-
 ## Tests
 
 ```sh
@@ -101,7 +88,5 @@ cd contracts && forge test                # smart contracts
 
 ## Status
 
-- Tested on a local chain. Deployment to the Sepolia testnet with Circle's testnet USDC is
-  planned.
-- Prototype assumption: 1 USDC = 1 CHF. A CHF stablecoin such as Frankencoin (ZCHF) is the
-  intended choice for production.
+- Tested on a local chain. Deployment to the Sepolia testnet with testnet USDC is planned.
+- Prototype assumption: 1 USDC = 1 CHF. A CHF stablecoin such as Frankencoin (ZCHF) is a potential implementation choice.

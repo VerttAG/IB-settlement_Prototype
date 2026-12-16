@@ -1,4 +1,4 @@
-"""Read-only access to Co2Registry: contract state and RideRecorded events."""
+"""Read-only access to Co2Registry and SettlementRegistry: contract state and events."""
 
 from __future__ import annotations
 
@@ -7,11 +7,30 @@ from datetime import datetime, timezone
 
 from web3 import Web3
 
-from simulator.chain import load_abi
+from simulator.chain import ERC20_ABI, SETTLEMENT_ABI_PATH, load_abi
 
-OPERATORS = {0: "SBB", 1: "Vertt"}  # Co2Registry.Operator
+OPERATORS = {0: "SBB", 1: "Vertt"}  # Co2Registry.Operator == SettlementRegistry.Operator
 LEG_TYPES = {0: "train", 1: "vertt_ride"}  # Co2Registry.LegType
+EVENT_TYPES = {0: "b2b_transfer", 1: "commission", 2: "reversal"}  # SettlementRegistry.EventType
 EXPLORERS = {11155111: "https://sepolia.etherscan.io", 1: "https://etherscan.io"}
+
+
+def _logs_chunked(events: list, start: int, latest: int, size: int) -> list[list]:
+    """get_logs for several event types from start to latest, halving the range if the RPC refuses it."""
+    out: list[list] = [[] for _ in events]
+    while start <= latest:
+        end = min(start + size - 1, latest)
+        try:
+            batch = [ev.get_logs(from_block=start, to_block=end) for ev in events]
+        except Exception:
+            if size <= 10:
+                raise
+            size //= 2
+            continue
+        for acc, logs in zip(out, batch):
+            acc.extend(logs)
+        start = end + 1
+    return out
 
 
 def _hex(value) -> str:
@@ -73,6 +92,11 @@ class Co2RegistryReader:
         self.contract = self.w3.eth.contract(address=address, abi=load_abi())
         self.chunk_size = chunk_size
         self._block_times: dict[int, datetime] = {}
+        # contracts whose calls and events the explorer view decodes, by address
+        self.known: dict[str, tuple[str, object]] = {address: ("Co2Registry", self.contract)}
+
+    def add_known(self, name: str, contract) -> None:
+        self.known[contract.address] = (name, contract)
 
     @property
     def explorer_url(self) -> str | None:
@@ -101,22 +125,12 @@ class Co2RegistryReader:
             cache = EventCache(chain_id=chain_id, next_block=from_block)
 
         start = max(cache.next_block, from_block)
-        size = self.chunk_size
-        while start <= latest:
-            end = min(start + size - 1, latest)
-            try:
-                rides = self.contract.events.RideRecorded.get_logs(from_block=start, to_block=end)
-                reporters = self.contract.events.ReporterSet.get_logs(from_block=start, to_block=end)
-            except Exception:
-                if size <= 10:
-                    raise
-                size //= 2  # RPC refused the range: retry smaller
-                continue
-            cache.rides.extend(self._ride(log) for log in rides)
-            for log in reporters:
-                a = log["args"]
-                cache.reporters[a["account"]] = (OPERATORS[a["operator"]], a["active"])
-            start = end + 1
+        ev = self.contract.events
+        rides, reporters = _logs_chunked([ev.RideRecorded, ev.ReporterSet], start, latest, self.chunk_size)
+        cache.rides.extend(self._ride(log) for log in rides)
+        for log in reporters:
+            a = log["args"]
+            cache.reporters[a["account"]] = (OPERATORS[a["operator"]], a["active"])
         cache.next_block = latest + 1
         return cache
 
@@ -139,16 +153,20 @@ class Co2RegistryReader:
         }
 
     def tx_info(self, tx_hash: str) -> dict:
-        """Transaction + receipt, with raw input/logs and their decoding against the Co2Registry ABI."""
+        """Transaction + receipt, with raw input/logs and their decoding against the known contracts' ABIs."""
         tx = self.w3.eth.get_transaction(tx_hash)
         receipt = self.w3.eth.get_transaction_receipt(tx_hash)
         to = tx.get("to")
-        ours = to is not None and Web3.to_checksum_address(to) == self.contract.address
+        target = self.known.get(Web3.to_checksum_address(to)) if to else None
 
         decoded_input = None
-        if ours and tx["input"]:
-            fn, args = self.contract.decode_function_input(tx["input"])
-            decoded_input = {"function": fn.abi_element_identifier, "args": {k: _plain(v) for k, v in args.items()}}
+        if target and tx["input"]:
+            try:
+                fn, args = target[1].decode_function_input(tx["input"])
+                decoded_input = {"function": fn.abi_element_identifier,
+                                 "args": {k: _plain(v) for k, v in args.items()}}
+            except Exception:
+                pass
 
         logs = []
         for log in receipt["logs"]:
@@ -160,8 +178,9 @@ class Co2RegistryReader:
                 "event": None,
                 "args": None,
             }
-            if Web3.to_checksum_address(log["address"]) == self.contract.address:
-                for event in self.contract.events:
+            source = self.known.get(Web3.to_checksum_address(log["address"]))
+            if source:
+                for event in source[1].events:
                     try:
                         ev = event().process_log(log)
                     except Exception:
@@ -178,7 +197,7 @@ class Co2RegistryReader:
             "timestamp": self._block_time(tx["blockNumber"]),
             "from": tx["from"],
             "to": to,
-            "to_is_registry": ours,
+            "to_name": target[0] if target else None,
             "value_wei": tx["value"],
             "nonce": tx["nonce"],
             "tx_index": tx["transactionIndex"],
@@ -213,3 +232,156 @@ class Co2RegistryReader:
             ts = self.w3.eth.get_block(number)["timestamp"]
             self._block_times[number] = datetime.fromtimestamp(ts, timezone.utc)
         return self._block_times[number]
+
+
+# ====================================================================== settlement
+
+
+@dataclass(frozen=True)
+class SettlementRow:
+    booking_id: str
+    seq: int
+    event_type: str
+    payer: str
+    payee: str
+    amount_chf: float
+    refers_to_seq: int
+    period: int
+    reporter: str
+    tx_hash: str
+    block: int
+    recorded_at: datetime
+
+
+@dataclass(frozen=True)
+class PaymentRow:
+    period: int
+    debtor: str
+    creditor: str
+    amount_chf: float
+    token_amount: int
+    payer: str
+    tx_hash: str
+    block: int
+    settled_at: datetime
+
+
+@dataclass(frozen=True)
+class PeriodRow:
+    period: int
+    start: datetime
+    end: datetime
+    net_chf: float  # > 0: Vertt owes SBB
+    gross_chf: float
+    event_count: int
+    settled: bool
+
+
+@dataclass(frozen=True)
+class SettlementState:
+    address: str
+    period_length: int
+    current_period: int
+    current_period_end: datetime
+    commission_bps: int
+    accounts: dict[str, str]  # operator -> address
+    token_address: str
+    token_symbol: str
+    token_decimals: int
+    balances: dict[str, float]  # operator -> token balance
+    event_count: int
+    total_gross_chf: float
+    total_settled_chf: float
+    periods: list[PeriodRow]
+
+
+@dataclass
+class SettlementCache:
+    chain_id: int | None = None
+    next_block: int = 0
+    events: list[SettlementRow] = field(default_factory=list)
+    payments: list[PaymentRow] = field(default_factory=list)
+
+
+class SettlementReader:
+    """Reads SettlementRegistry through the connection of a Co2RegistryReader (same chain)."""
+
+    def __init__(self, base: Co2RegistryReader, address: str):
+        self.base = base
+        self.w3 = base.w3
+        address = Web3.to_checksum_address(address)
+        if not self.w3.eth.get_code(address):
+            raise ValueError(f"No contract deployed at {address} on chain {self.w3.eth.chain_id}")
+        self.contract = self.w3.eth.contract(address=address, abi=load_abi(SETTLEMENT_ABI_PATH))
+        f = self.contract.functions
+        self.token = self.w3.eth.contract(address=f.token().call(), abi=ERC20_ABI)
+        self.token_symbol = self.token.functions.symbol().call()
+        self.token_decimals = self.token.functions.decimals().call()
+        self.genesis = f.genesis().call()
+        self.period_length = f.periodLength().call()
+        base.add_known("SettlementRegistry", self.contract)
+        base.add_known(f"{self.token_symbol} token", self.token)
+
+    def _time(self, ts: int) -> datetime:
+        return datetime.fromtimestamp(ts, timezone.utc)
+
+    def update(self, cache: SettlementCache, from_block: int = 0) -> SettlementCache:
+        chain_id = self.w3.eth.chain_id
+        latest = self.w3.eth.block_number
+        if cache.chain_id != chain_id or latest < cache.next_block - 1:
+            cache = SettlementCache(chain_id=chain_id, next_block=from_block)
+        start = max(cache.next_block, from_block)
+        ev = self.contract.events
+        recorded, settled = _logs_chunked([ev.SettlementEventRecorded, ev.PeriodSettled], start, latest,
+                                          self.base.chunk_size)
+        for log in recorded:
+            a = log["args"]
+            payer = OPERATORS[a["payer"]]
+            cache.events.append(SettlementRow(
+                booking_id=a["bookingId"], seq=a["seq"], event_type=EVENT_TYPES[a["eventType"]],
+                payer=payer, payee="SBB" if payer == "Vertt" else "Vertt", amount_chf=a["amountRappen"] / 100,
+                refers_to_seq=a["refersToSeq"], period=a["period"], reporter=a["reporter"],
+                tx_hash=_hex(log["transactionHash"]), block=log["blockNumber"],
+                recorded_at=self.base._block_time(log["blockNumber"]),
+            ))
+        for log in settled:
+            a = log["args"]
+            debtor = OPERATORS[a["debtor"]]
+            cache.payments.append(PaymentRow(
+                period=a["period"], debtor=debtor, creditor="SBB" if debtor == "Vertt" else "Vertt",
+                amount_chf=a["amountRappen"] / 100, token_amount=a["tokenAmount"], payer=a["payer"],
+                tx_hash=_hex(log["transactionHash"]), block=log["blockNumber"],
+                settled_at=self.base._block_time(log["blockNumber"]),
+            ))
+        cache.next_block = latest + 1
+        return cache
+
+    def state(self, cache: SettlementCache) -> SettlementState:
+        f = self.contract.functions
+        now = self.w3.eth.get_block("latest")["timestamp"]
+        current = (now - self.genesis) // self.period_length
+        accounts = {name: f.accountOf(i).call() for i, name in OPERATORS.items()}
+        numbers = sorted({e.period for e in cache.events} | {current})
+        periods = []
+        for n in numbers:
+            net, gross, count, settled, _ = f.getPeriod(n).call()
+            start = self.genesis + n * self.period_length
+            periods.append(PeriodRow(n, self._time(start), self._time(start + self.period_length),
+                                     net / 100, gross / 100, count, settled))
+        return SettlementState(
+            address=self.contract.address,
+            period_length=self.period_length,
+            current_period=current,
+            current_period_end=self._time(self.genesis + (current + 1) * self.period_length),
+            commission_bps=f.commissionBps(1).call(),
+            accounts=accounts,
+            token_address=self.token.address,
+            token_symbol=self.token_symbol,
+            token_decimals=self.token_decimals,
+            balances={op: self.token.functions.balanceOf(a).call() / 10 ** self.token_decimals
+                      for op, a in accounts.items()},
+            event_count=f.eventCount().call(),
+            total_gross_chf=f.totalGrossRappen().call() / 100,
+            total_settled_chf=f.totalSettledRappen().call() / 100,
+            periods=periods,
+        )

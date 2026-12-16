@@ -1,15 +1,21 @@
-"""Ride simulator: writes one ride from the dataset to Co2Registry every interval.
+"""Booking simulator: replays one booking from the dataset on chain every interval.
 
-Stands in for the mobility app: each tick a ride "completes" and its CO2 is written on chain,
-signed by the reporter key of the operator that ran it.
+Stands in for the intermodal booking app. Each tick one booking happens:
+  1. its B2B settlement events (transfer, commission, and reversals if it was cancelled)
+     go to SettlementRegistry, signed by the operator that sold the booking;
+  2. the CO2 of its rides goes to Co2Registry, signed by the operator that ran each ride
+     (paid bookings only, as stand-in for 'completed').
+After each tick, every netting period that has ended is settled: the operator that owes the
+net amount approves it and pays it in the stablecoin through the contract. When the dataset is
+finished, the simulator waits for the last period to end and settles it too.
 
-    python -m simulator                 # every 60 s until the dataset is used up
+    python -m simulator                 # one booking every 60 s
     python -m simulator --interval 5    # faster, for demos
-    python -m simulator --dry-run       # print the ride stream, send nothing
+    python -m simulator --dry-run       # print the timeline, send nothing
 
 Configuration comes from environment variables or a `.env` file in the project root
-(see .env.example). Rides already on chain are skipped, so a restarted simulator resumes
-where it stopped.
+(see .env.example). Without SETTLEMENT_ADDRESS only CO2 is written. Anything already on
+chain is skipped, so a restarted simulator resumes where it stopped.
 """
 
 from __future__ import annotations
@@ -19,14 +25,18 @@ import logging
 import os
 import signal
 import threading
+import time
+from decimal import Decimal
 from pathlib import Path
 
 from model import Operator
 
-from .rides import RideToRecord, load_rides
+from .timeline import BookingStep, load_steps
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATA = ROOT / "data" / "26 booking exports for InnoBooster.json"
+# Wait this long after a period's end before settling, so block time has passed it too.
+SETTLE_MARGIN_SECONDS = 15
 
 log = logging.getLogger("simulator")
 
@@ -53,50 +63,122 @@ def require_env(name: str) -> str:
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="python -m simulator", description=__doc__.split("\n\n")[0])
     p.add_argument("--interval", type=float, default=float(os.environ.get("INTERVAL_SECONDS", 60)),
-                   help="seconds between rides (default 60, or INTERVAL_SECONDS)")
+                   help="seconds between bookings (default 60, or INTERVAL_SECONDS)")
     p.add_argument("--data", type=Path, default=Path(os.environ.get("DATA_FILE", DEFAULT_DATA)),
                    help="booking export JSON")
-    p.add_argument("--limit", type=int, help="stop after sending this many rides")
-    p.add_argument("--dry-run", action="store_true", help="list the rides that would be sent and exit")
+    p.add_argument("--limit", type=int, help="stop after this many bookings")
+    p.add_argument("--dry-run", action="store_true", help="list the timeline and exit")
     return p.parse_args()
 
 
-def run(rides: list[RideToRecord], interval: float, limit: int | None, stop: threading.Event) -> int:
-    from .chain import Co2RegistryClient  # web3 only needed when actually sending
+def chf(rappen: int) -> str:
+    return f"CHF {Decimal(rappen) / 100:.2f}"
 
-    client = Co2RegistryClient(
-        rpc_url=require_env("RPC_URL"),
-        registry=require_env("REGISTRY_ADDRESS"),
-        reporter_keys={
-            Operator.VERTT: require_env("VERTT_REPORTER_KEY"),
-            Operator.SBB: require_env("SBB_REPORTER_KEY"),
-        },
-    )
-    log.info("Connected to chain %s, registry %s", client.w3.eth.chain_id, client.contract.address)
+
+class Settler:
+    """Settles every ended period with events, oldest first."""
+
+    def __init__(self, client):
+        self.client = client
+        self.genesis = client.contract.functions.genesis().call()
+        self.length = client.contract.functions.periodLength().call()
+        self.next_period = 0  # all periods before this are settled or empty
+
+    def now(self) -> int:
+        return max(int(time.time()), self.client.chain_time())
+
+    def period_at(self, ts: int) -> int:
+        return (ts - self.genesis) // self.length
+
+    def end_of(self, period: int) -> int:
+        return self.genesis + (period + 1) * self.length
+
+    def settle_due(self) -> None:
+        due_before = self.period_at(self.now() - SETTLE_MARGIN_SECONDS)
+        while self.next_period < due_before:
+            p = self.client.period(self.next_period)
+            if p.event_count and not p.settled:
+                try:
+                    approve, tx = self.client.settle(p)
+                except Exception as exc:  # retried after the next tick
+                    log.error("FAILED settling period %d: %s", p.number, exc)
+                    return
+                if p.net_rappen:
+                    payee = Operator.SBB if p.debtor is Operator.VERTT else Operator.VERTT
+                    log.info("SETTLED period %d: %s pays %s %s net (gross %s, %d events) -> tx %s",
+                             p.number, p.debtor.value, payee.value, chf(abs(p.net_rappen)),
+                             chf(p.gross_rappen), p.event_count, tx.tx_hash)
+                else:
+                    log.info("SETTLED period %d: net 0, nothing to pay (gross %s) -> tx %s",
+                             p.number, chf(p.gross_rappen), tx.tx_hash)
+            self.next_period += 1
+
+    def finish(self, stop: threading.Event) -> None:
+        """Wait until the current period has ended, then settle what is left."""
+        last = self.period_at(self.now())
+        wait = self.end_of(last) + SETTLE_MARGIN_SECONDS - int(time.time())
+        if wait > 0:
+            log.info("Waiting %ds for period %d to end before the final settlement...", wait, last)
+            if stop.wait(wait + 1):
+                return
+        self.settle_due()
+        for op in Operator:
+            log.info("  %s balance: %s", op.value,
+                     f"{Decimal(self.client.token_balance(op)) / 10 ** self.client.token_decimals:.2f} USDC")
+
+
+def run(steps: list[BookingStep], interval: float, limit: int | None, stop: threading.Event) -> int:
+    from .chain import Co2RegistryClient, SettlementClient  # web3 only needed when actually sending
+
+    rpc = require_env("RPC_URL")
+    keys = {Operator.VERTT: require_env("VERTT_REPORTER_KEY"), Operator.SBB: require_env("SBB_REPORTER_KEY")}
+    co2 = Co2RegistryClient(rpc, require_env("REGISTRY_ADDRESS"), keys)
+    settlement_address = os.environ.get("SETTLEMENT_ADDRESS")
+    settlement = SettlementClient(rpc, settlement_address, keys) if settlement_address else None
+    settler = Settler(settlement) if settlement else None
+
+    log.info("Connected to chain %s", co2.w3.eth.chain_id)
+    log.info("  Co2Registry        %s", co2.contract.address)
+    if settlement:
+        log.info("  SettlementRegistry %s (period %ds, token %s)", settlement.contract.address,
+                 settler.length, settlement.token.address)
+    else:
+        log.info("  SETTLEMENT_ADDRESS not set: writing CO2 only")
     for op in Operator:
-        log.info("  %s reporter %s", op.value, client.reporter_address(op))
+        log.info("  %s account %s", op.value, co2.address_of(op))
 
-    pending = [r for r in rides if not client.is_recorded(r)]
-    log.info("%d rides in dataset, %d already on chain, %d to send every %gs",
-             len(rides), len(rides) - len(pending), len(pending), interval)
+    def todo(step: BookingStep):
+        events = [e for e in step.events if settlement and not settlement.is_recorded(e)]
+        rides = [r for r in step.rides if not co2.is_recorded(r)]
+        return events, rides
+
+    pending = [(s, *todo(s)) for s in steps]
+    pending = [p for p in pending if p[1] or p[2]]
+    log.info("%d bookings in dataset, %d with something left to send, one every %gs",
+             len(steps), len(pending), interval)
 
     sent = 0
-    for i, ride in enumerate(pending):
+    for i, (step, events, rides) in enumerate(pending):
         if limit is not None and sent >= limit:
             break
         if i > 0 and stop.wait(interval):
             break
-        try:
-            result = client.record_ride(ride)
-        except Exception as exc:  # keep the simulator alive; the ride is retried on the next run
-            log.error("FAILED %s: %s", ride.label, exc)
-            continue
+        log.info("[%d/%d] %s", i + 1, len(pending), step.label)
+        for item, send in [*((e, settlement.record_event) for e in events), *((r, co2.record_ride) for r in rides)]:
+            try:
+                result = send(item)
+            except Exception as exc:  # keep the simulator alive; retried on the next run
+                log.error("  FAILED %s: %s", item.label, exc)
+                continue
+            log.info("  %s -> tx %s (block %d, gas %d)", item.label, result.tx_hash, result.block, result.gas_used)
         sent += 1
-        log.info("[%d/%d] %s -> tx %s (block %d, gas %d)",
-                 i + 1, len(pending), ride.label, result.tx_hash, result.block, result.gas_used)
+        if settler:
+            settler.settle_due()
     else:
         log.info("Dataset finished.")
-    log.info("Sent %d rides.", sent)
+        if settler:
+            settler.finish(stop)
+    log.info("Sent %d bookings.", sent)
     return sent
 
 
@@ -105,16 +187,18 @@ def main() -> None:
     args = parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
 
-    rides = load_rides(args.data)
+    steps = load_steps(args.data)
     if args.dry_run:
-        for i, ride in enumerate(rides, 1):
-            print(f"{i:3d}  {ride.label}  booked_at={ride.booked_at}")
+        for i, step in enumerate(steps, 1):
+            print(f"{i:3d}  {step.label}")
+            for item in [*step.events, *step.rides]:
+                print(f"       {item.label}")
         return
 
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: (log.info("Stopping..."), stop.set()))
-    run(rides, args.interval, args.limit, stop)
+    run(steps, args.interval, args.limit, stop)
 
 
 if __name__ == "__main__":

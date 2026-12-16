@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Local demo: start an anvil chain, deploy Co2Registry, open the explorer dashboard and run the
-# simulator. Everything keeps running after the dataset is finished, until Ctrl+C.
+# Local demo: start an anvil chain, deploy Co2Registry, MockUSDC and SettlementRegistry, open
+# the explorer dashboard and run the simulator. Everything keeps running after the dataset is
+# finished, until Ctrl+C.
 # Extra arguments go to the simulator, e.g.:  simulator/run_local.sh --interval 5
-# Set NO_EXPLORER=1 to skip the dashboard.
+# Set NO_EXPLORER=1 to skip the dashboard, PERIOD_SECONDS to change the netting period (default 300).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-RPC=http://127.0.0.1:8545
+RPC=http://127.0.0.1:${ANVIL_PORT:-8545}
 EXPLORER_PORT=8501
 # anvil default accounts 0 (owner), 1 (Vertt), 2 (SBB): public test keys, local use only
 OWNER_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
@@ -16,20 +17,26 @@ SBB_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
 PIDS=()
 trap 'kill "${PIDS[@]}" 2>/dev/null' EXIT
 
-anvil --silent --port 8545 &
+anvil --silent --port "${ANVIL_PORT:-8545}" &
 PIDS+=($!)
 sleep 2
 
 cd "$ROOT/contracts"
 forge build --quiet
-REGISTRY=$(VERTT_REPORTER=$(cast wallet address $VERTT_KEY) SBB_REPORTER=$(cast wallet address $SBB_KEY) \
-  forge script script/Co2Registry.s.sol:DeployCo2Registry --rpc-url $RPC --private-key $OWNER_KEY --broadcast 2>&1 \
-  | sed -n 's/.*Co2Registry deployed at \(0x[0-9a-fA-F]*\).*/\1/p')
-rm -rf broadcast/Co2Registry.s.sol/31337
+export VERTT_REPORTER=$(cast wallet address $VERTT_KEY) SBB_REPORTER=$(cast wallet address $SBB_KEY)
+deploy() {  # deploy <script file:contract> <name printed in "<name> deployed at">
+  forge script "script/$1" --rpc-url $RPC --private-key $OWNER_KEY --broadcast 2>&1 \
+    | sed -n "s/.*$2 deployed at \(0x[0-9a-fA-F]*\).*/\1/p"
+}
+REGISTRY=$(deploy Co2Registry.s.sol:DeployCo2Registry Co2Registry)
+# MockUSDC (1000 USDC minted to each operator) + settlement with 5-minute netting periods
+SETTLEMENT=$(PERIOD_SECONDS=${PERIOD_SECONDS:-300} deploy SettlementRegistry.s.sol:DeploySettlementRegistry SettlementRegistry)
+rm -rf broadcast/*/31337
 echo "Co2Registry deployed at $REGISTRY"
+echo "SettlementRegistry deployed at $SETTLEMENT (period ${PERIOD_SECONDS:-300}s)"
 
 cd "$ROOT"
-export RPC_URL=$RPC REGISTRY_ADDRESS=$REGISTRY DEPLOY_BLOCK=0
+export RPC_URL=$RPC REGISTRY_ADDRESS=$REGISTRY SETTLEMENT_ADDRESS=$SETTLEMENT DEPLOY_BLOCK=0
 
 if [[ "${NO_EXPLORER:-0}" != 1 ]]; then
   .venv/bin/streamlit run explorer/app.py --server.port $EXPLORER_PORT --server.headless true \

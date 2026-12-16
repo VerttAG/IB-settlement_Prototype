@@ -1,4 +1,4 @@
-"""Thin web3 client for the Co2Registry contract."""
+"""Thin web3 clients for the Co2Registry and SettlementRegistry contracts."""
 
 from __future__ import annotations
 
@@ -13,8 +13,33 @@ from web3 import Web3
 from model import Operator
 
 from .rides import CHAIN_LEG_TYPE, RideToRecord
+from .settlement import EventToRecord
 
-ABI_PATH = Path(__file__).resolve().parent.parent / "contracts" / "out" / "Co2Registry.sol" / "Co2Registry.json"
+OUT_DIR = Path(__file__).resolve().parent.parent / "contracts" / "out"
+ABI_PATH = OUT_DIR / "Co2Registry.sol" / "Co2Registry.json"
+SETTLEMENT_ABI_PATH = OUT_DIR / "SettlementRegistry.sol" / "SettlementRegistry.json"
+
+GAS_HEADROOM = 100_000
+
+ERC20_ABI = [
+    {"type": "function", "name": "approve", "stateMutability": "nonpayable",
+     "inputs": [{"name": "spender", "type": "address"}, {"name": "amount", "type": "uint256"}],
+     "outputs": [{"name": "", "type": "bool"}]},
+    {"type": "function", "name": "balanceOf", "stateMutability": "view",
+     "inputs": [{"name": "account", "type": "address"}], "outputs": [{"name": "", "type": "uint256"}]},
+    {"type": "function", "name": "decimals", "stateMutability": "view",
+     "inputs": [], "outputs": [{"name": "", "type": "uint8"}]},
+    {"type": "function", "name": "symbol", "stateMutability": "view",
+     "inputs": [], "outputs": [{"name": "", "type": "string"}]},
+    {"type": "event", "name": "Transfer", "anonymous": False,
+     "inputs": [{"name": "from", "type": "address", "indexed": True},
+                {"name": "to", "type": "address", "indexed": True},
+                {"name": "value", "type": "uint256", "indexed": False}]},
+    {"type": "event", "name": "Approval", "anonymous": False,
+     "inputs": [{"name": "owner", "type": "address", "indexed": True},
+                {"name": "spender", "type": "address", "indexed": True},
+                {"name": "value", "type": "uint256", "indexed": False}]},
+]
 
 
 def load_abi(path: Path = ABI_PATH) -> list:
@@ -30,17 +55,48 @@ class TxResult:
     gas_used: int
 
 
-class Co2RegistryClient:
-    def __init__(self, rpc_url: str, registry: str, reporter_keys: dict[Operator, str], timeout: int = 180):
+class _Client:
+    def __init__(self, rpc_url: str, address: str, abi: list, keys: dict[Operator, str], timeout: int = 180):
         self.w3 = Web3(Web3.HTTPProvider(rpc_url))
         if not self.w3.is_connected():
             raise ConnectionError(f"Cannot reach RPC at {rpc_url}")
-        self.contract = self.w3.eth.contract(address=Web3.to_checksum_address(registry), abi=load_abi())
-        self.reporters: dict[Operator, LocalAccount] = {op: Account.from_key(k) for op, k in reporter_keys.items()}
+        self.contract = self.w3.eth.contract(address=Web3.to_checksum_address(address), abi=abi)
+        self.accounts: dict[Operator, LocalAccount] = {op: Account.from_key(k) for op, k in keys.items()}
         self.timeout = timeout
 
+    def address_of(self, operator: Operator) -> str:
+        return self.accounts[operator].address
+
+    def _send(self, operator: Operator, call) -> TxResult:
+        """Sign with the operator's key, send, and wait for the receipt.
+
+        Reverts (e.g. a broken contract rule) surface here as web3 ContractCustomError during gas
+        estimation, before anything is sent.
+        """
+        account = self.accounts[operator]
+        tx = call.build_transaction({
+            "from": account.address,
+            "nonce": self.w3.eth.get_transaction_count(account.address, "pending"),
+            "chainId": self.w3.eth.chain_id,
+        })
+        # Headroom over the estimate: the estimate runs against the latest block, so the first event
+        # of a new netting period is estimated in the old one, but then writes three fresh period
+        # storage slots (~60k gas more). Unused gas is not charged.
+        tx["gas"] += GAS_HEADROOM
+        signed = account.sign_transaction(tx)
+        tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
+        receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=self.timeout)
+        if receipt.status != 1:
+            raise RuntimeError(f"Transaction {tx_hash.hex()} reverted")
+        return TxResult(tx_hash="0x" + tx_hash.hex().removeprefix("0x"), block=receipt.blockNumber, gas_used=receipt.gasUsed)
+
+
+class Co2RegistryClient(_Client):
+    def __init__(self, rpc_url: str, registry: str, reporter_keys: dict[Operator, str], timeout: int = 180):
+        super().__init__(rpc_url, registry, load_abi(), reporter_keys, timeout)
+
     def reporter_address(self, operator: Operator) -> str:
-        return self.reporters[operator].address
+        return self.address_of(operator)
 
     def is_recorded(self, ride: RideToRecord) -> bool:
         return self.contract.functions.isRecorded(ride.booking_id, ride.leg_seq).call()
@@ -49,24 +105,64 @@ class Co2RegistryClient:
         return self.contract.functions.co2OfBooking(booking_id).call()
 
     def record_ride(self, ride: RideToRecord) -> TxResult:
-        """Sign with the ride operator's reporter key, send, and wait for the receipt.
-
-        Reverts (e.g. NotReporter) surface here as web3 ContractCustomError during gas estimation,
-        before anything is sent.
-        """
-        account = self.reporters[ride.operator]
-        tx = self.contract.functions.recordRide(
+        return self._send(ride.operator, self.contract.functions.recordRide(
             ride.booking_id, ride.leg_seq, CHAIN_LEG_TYPE[ride.leg_type], ride.co2_grams, ride.booked_at
-        ).build_transaction(
-            {
-                "from": account.address,
-                "nonce": self.w3.eth.get_transaction_count(account.address, "pending"),
-                "chainId": self.w3.eth.chain_id,
-            }
-        )
-        signed = account.sign_transaction(tx)
-        tx_hash = self.w3.eth.send_raw_transaction(signed.raw_transaction)
-        receipt = self.w3.eth.wait_for_transaction_receipt(tx_hash, timeout=self.timeout)
-        if receipt.status != 1:
-            raise RuntimeError(f"Transaction {tx_hash.hex()} reverted")
-        return TxResult(tx_hash="0x" + tx_hash.hex().removeprefix("0x"), block=receipt.blockNumber, gas_used=receipt.gasUsed)
+        ))
+
+
+@dataclass(frozen=True)
+class PeriodState:
+    number: int
+    net_rappen: int  # > 0: Vertt owes SBB
+    gross_rappen: int
+    event_count: int
+    settled: bool
+
+    @property
+    def debtor(self) -> Operator:
+        return Operator.VERTT if self.net_rappen > 0 else Operator.SBB
+
+
+class SettlementClient(_Client):
+    def __init__(self, rpc_url: str, registry: str, operator_keys: dict[Operator, str], timeout: int = 180):
+        super().__init__(rpc_url, registry, load_abi(SETTLEMENT_ABI_PATH), operator_keys, timeout)
+        self.token = self.w3.eth.contract(address=self.contract.functions.token().call(), abi=ERC20_ABI)
+        self.token_decimals = self.token.functions.decimals().call()
+
+    def is_recorded(self, event: EventToRecord) -> bool:
+        return self.contract.functions.isRecorded(event.booking_id, event.seq).call()
+
+    def net_of_booking(self, booking_id: str) -> int:
+        return self.contract.functions.netOfBooking(booking_id).call()
+
+    def record_event(self, event: EventToRecord) -> TxResult:
+        return self._send(event.seller, self.contract.functions.recordEvent(
+            event.booking_id, event.seq, event.chain_event_type, event.amount_rappen, event.refers_to_seq
+        ))
+
+    def current_period(self) -> int:
+        return self.contract.functions.currentPeriod().call()
+
+    def period_end(self, number: int) -> int:
+        return self.contract.functions.periodBounds(number).call()[1]
+
+    def period(self, number: int) -> PeriodState:
+        net, gross, count, settled, _ = self.contract.functions.getPeriod(number).call()
+        return PeriodState(number, net, gross, count, settled)
+
+    def chain_time(self) -> int:
+        return self.w3.eth.get_block("latest")["timestamp"]
+
+    def token_balance(self, operator: Operator) -> int:
+        return self.token.functions.balanceOf(self.address_of(operator)).call()
+
+    def settle(self, period: PeriodState) -> tuple[TxResult | None, TxResult]:
+        """Debtor approves exactly the net amount, then pays it via the contract.
+
+        A period with a net of zero is marked settled by Vertt without approval or transfer.
+        """
+        if period.net_rappen == 0:
+            return None, self._send(Operator.VERTT, self.contract.functions.settle(period.number))
+        amount = self.contract.functions.tokenAmountOf(period.number).call()
+        approve = self._send(period.debtor, self.token.functions.approve(self.contract.address, amount))
+        return approve, self._send(period.debtor, self.contract.functions.settle(period.number))

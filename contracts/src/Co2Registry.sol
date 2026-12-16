@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.24;
+pragma solidity >=0.8.24 <0.10.0;
 
 /// @title Co2Registry
 /// @notice Append-only on-chain record of the CO2 emitted by single rides (journey legs)

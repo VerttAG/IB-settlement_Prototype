@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Test} from "forge-std/Test.sol";
+import {SettlementRegistry} from "../src/SettlementRegistry.sol";
+import {MockUSDC} from "../src/mocks/MockUSDC.sol";
+
+/// Uses bookings from the export:
+///   BK-683206  sold by Vertt, paid
+///     ev2 b2b_transfer  Vertt -> SBB  26.50
+///     ev3 commission    SBB -> Vertt   1.33  (5 % of 26.50, rounded half up)
+///     summary: Vertt pays SBB 25.17
+///   BK-388001  sold by SBB, cancelled
+///     ev2 b2b_transfer  SBB -> Vertt  16.30
+///     ev4 reversal      Vertt -> SBB  16.30  (refers to ev2)
+///     summary: 0
+contract SettlementRegistryTest is Test {
+    SettlementRegistry registry;
+    MockUSDC usdc;
+
+    address owner = address(this);
+    address vertt = makeAddr("vertt");
+    address sbb = makeAddr("sbb");
+    address stranger = makeAddr("stranger");
+
+    uint64 constant PERIOD = 5 minutes;
+    uint256 constant START = 1_800_000_000;
+
+    SettlementRegistry.EventType constant TRANSFER = SettlementRegistry.EventType.Transfer;
+    SettlementRegistry.EventType constant COMMISSION = SettlementRegistry.EventType.Commission;
+    SettlementRegistry.EventType constant REVERSAL = SettlementRegistry.EventType.Reversal;
+
+    function setUp() public {
+        vm.warp(START);
+        usdc = new MockUSDC();
+        registry = new SettlementRegistry(address(usdc), PERIOD, vertt, sbb, 500);
+        usdc.mint(vertt, 1_000e6);
+        usdc.mint(sbb, 1_000e6);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    function _recordVerttBooking() internal {
+        vm.startPrank(vertt);
+        registry.recordEvent("BK-683206", 2, TRANSFER, 2650, 0);
+        registry.recordEvent("BK-683206", 3, COMMISSION, 133, 2);
+        vm.stopPrank();
+    }
+
+    function _recordCancelledSbbBooking() internal {
+        vm.startPrank(sbb);
+        registry.recordEvent("BK-388001", 2, TRANSFER, 1630, 0);
+        registry.recordEvent("BK-388001", 4, REVERSAL, 1630, 2);
+        vm.stopPrank();
+    }
+
+    // ------------------------------------------------------------------ setup
+
+    function test_Constructor_SetsUp() public view {
+        assertEq(registry.owner(), owner);
+        assertEq(registry.accountOf(SettlementRegistry.Operator.Vertt), vertt);
+        assertEq(registry.accountOf(SettlementRegistry.Operator.SBB), sbb);
+        assertEq(registry.commissionBps(SettlementRegistry.Operator.Vertt), 500);
+        assertEq(registry.commissionBps(SettlementRegistry.Operator.SBB), 0);
+        assertEq(registry.unitsPerRappen(), 10_000); // 6 decimals: 0.01 USDC = 10_000 units
+        assertEq(registry.currentPeriod(), 0);
+    }
+
+    function test_Constructor_RejectsSameAccount() public {
+        vm.expectRevert(SettlementRegistry.SameAccount.selector);
+        new SettlementRegistry(address(usdc), PERIOD, vertt, vertt, 500);
+    }
+
+    // ------------------------------------------------------------------ recording
+
+    function test_Booking_NetMatchesExportSummary() public {
+        _recordVerttBooking();
+        _recordCancelledSbbBooking();
+
+        assertEq(registry.netOfBooking("BK-683206"), 2517); // Vertt pays SBB 25.17
+        assertEq(registry.netOfBooking("BK-388001"), 0); // cancelled
+        assertEq(registry.eventCount(), 4);
+
+        SettlementRegistry.Period memory p = registry.getPeriod(0);
+        assertEq(p.netRappen, 2517);
+        assertEq(p.grossRappen, 2650 + 133 + 1630 + 1630);
+        assertEq(p.eventCount, 4);
+    }
+
+    function test_Event_StoresDirection() public {
+        _recordVerttBooking();
+        SettlementRegistry.SettlementEvent memory t = registry.getEvent("BK-683206", 2);
+        SettlementRegistry.SettlementEvent memory c = registry.getEvent("BK-683206", 3);
+        assertEq(uint8(t.payer), uint8(SettlementRegistry.Operator.Vertt));
+        assertEq(uint8(c.payer), uint8(SettlementRegistry.Operator.SBB));
+        assertTrue(t.commissioned);
+        assertEq(c.refersToSeq, 2);
+        assertEq(t.reporter, vertt);
+    }
+
+    function test_Record_RevertsForStranger() public {
+        vm.prank(stranger);
+        vm.expectRevert(SettlementRegistry.NotOperator.selector);
+        registry.recordEvent("BK-683206", 2, TRANSFER, 2650, 0);
+    }
+
+    function test_Record_RevertsTwice() public {
+        _recordVerttBooking();
+        bytes32 key = registry.eventKeyOf("BK-683206", 2);
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.EventAlreadyRecorded.selector, key));
+        registry.recordEvent("BK-683206", 2, TRANSFER, 2650, 0);
+    }
+
+    function test_Record_OnlySellerAddsToBooking() public {
+        _recordVerttBooking();
+        vm.prank(sbb);
+        vm.expectRevert(
+            abi.encodeWithSelector(SettlementRegistry.NotBookingSeller.selector, SettlementRegistry.Operator.Vertt)
+        );
+        registry.recordEvent("BK-683206", 4, TRANSFER, 100, 0);
+    }
+
+    // ------------------------------------------------------------------ commission rule
+
+    function test_Commission_RejectsWrongAmount() public {
+        vm.startPrank(vertt);
+        registry.recordEvent("BK-683206", 2, TRANSFER, 2650, 0);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.CommissionMismatch.selector, 133, 500));
+        registry.recordEvent("BK-683206", 3, COMMISSION, 500, 2);
+        vm.stopPrank();
+    }
+
+    function test_Commission_NotAllowedForSbbSales() public {
+        vm.startPrank(sbb);
+        registry.recordEvent("BK-388001", 2, TRANSFER, 1630, 0);
+        vm.expectRevert(
+            abi.encodeWithSelector(SettlementRegistry.CommissionNotAllowed.selector, SettlementRegistry.Operator.SBB)
+        );
+        registry.recordEvent("BK-388001", 3, COMMISSION, 82, 2);
+        vm.stopPrank();
+    }
+
+    function test_Commission_OnlyOncePerTransfer() public {
+        _recordVerttBooking();
+        bytes32 key = registry.eventKeyOf("BK-683206", 2);
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.AlreadyCommissioned.selector, key));
+        registry.recordEvent("BK-683206", 4, COMMISSION, 133, 2);
+    }
+
+    function test_Commission_NeedsExistingTransfer() public {
+        bytes32 key = registry.eventKeyOf("BK-683206", 2);
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.EventNotFound.selector, key));
+        registry.recordEvent("BK-683206", 3, COMMISSION, 133, 2);
+    }
+
+    function testFuzz_Commission_RoundsHalfUp(uint64 transferRappen) public view {
+        transferRappen = uint64(bound(transferRappen, 1, 1e12));
+        uint256 exact = uint256(transferRappen) * 500; // in 1/10_000 Rappen
+        uint64 c = registry.commissionOf(SettlementRegistry.Operator.Vertt, transferRappen);
+        assertLe(uint256(c) * 10_000, exact + 5_000);
+        assertGt(uint256(c) * 10_000 + 5_000, exact);
+    }
+
+    // ------------------------------------------------------------------ reversal rule
+
+    function test_Reversal_MustMatchAmount() public {
+        vm.startPrank(sbb);
+        registry.recordEvent("BK-388001", 2, TRANSFER, 1630, 0);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.AmountMismatch.selector, 1630, 1600));
+        registry.recordEvent("BK-388001", 4, REVERSAL, 1600, 2);
+        vm.stopPrank();
+    }
+
+    function test_Reversal_OnlyOnce() public {
+        _recordCancelledSbbBooking();
+        bytes32 key = registry.eventKeyOf("BK-388001", 2);
+        vm.prank(sbb);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.AlreadyReversed.selector, key));
+        registry.recordEvent("BK-388001", 5, REVERSAL, 1630, 2);
+    }
+
+    function test_Reversal_OfTransferAndCommissionNetsToZero() public {
+        _recordVerttBooking();
+        vm.startPrank(vertt);
+        registry.recordEvent("BK-683206", 5, REVERSAL, 2650, 2);
+        registry.recordEvent("BK-683206", 6, REVERSAL, 133, 3);
+        vm.stopPrank();
+        assertEq(registry.netOfBooking("BK-683206"), 0);
+    }
+
+    function test_Reversal_CannotReverseReversal() public {
+        _recordCancelledSbbBooking();
+        bytes32 key = registry.eventKeyOf("BK-388001", 4);
+        vm.prank(sbb);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.InvalidReference.selector, key));
+        registry.recordEvent("BK-388001", 5, REVERSAL, 1630, 4);
+    }
+
+    // ------------------------------------------------------------------ periods
+
+    function test_Periods_FollowBlockTime() public {
+        vm.prank(vertt);
+        registry.recordEvent("BK-683206", 2, TRANSFER, 2650, 0);
+
+        vm.warp(START + PERIOD); // next period: late commission lands here
+        vm.prank(vertt);
+        registry.recordEvent("BK-683206", 3, COMMISSION, 133, 2);
+
+        assertEq(registry.currentPeriod(), 1);
+        assertEq(registry.getPeriod(0).netRappen, 2650);
+        assertEq(registry.getPeriod(1).netRappen, -133);
+        assertEq(registry.getEvent("BK-683206", 3).period, 1);
+        (uint64 start, uint64 end) = registry.periodBounds(1);
+        assertEq(start, START + PERIOD);
+        assertEq(end, START + 2 * PERIOD);
+    }
+
+    // ------------------------------------------------------------------ settlement
+
+    function test_Settle_PaysNetInUsdc() public {
+        _recordVerttBooking();
+        _recordCancelledSbbBooking();
+        vm.warp(START + PERIOD);
+
+        uint256 amount = registry.tokenAmountOf(0);
+        assertEq(amount, 25.17e6);
+
+        vm.startPrank(vertt);
+        usdc.approve(address(registry), amount);
+        registry.settle(0);
+        vm.stopPrank();
+
+        assertEq(usdc.balanceOf(vertt), 1_000e6 - 25.17e6);
+        assertEq(usdc.balanceOf(sbb), 1_000e6 + 25.17e6);
+        assertEq(usdc.balanceOf(address(registry)), 0);
+        assertTrue(registry.getPeriod(0).settled);
+        assertEq(registry.totalSettledRappen(), 2517);
+    }
+
+    function test_Settle_SbbPaysWhenItOwes() public {
+        vm.prank(sbb);
+        registry.recordEvent("BK-388001", 2, TRANSFER, 1630, 0);
+        vm.warp(START + PERIOD);
+
+        vm.startPrank(sbb);
+        usdc.approve(address(registry), 16.3e6);
+        registry.settle(0);
+        vm.stopPrank();
+        assertEq(usdc.balanceOf(vertt), 1_000e6 + 16.3e6);
+    }
+
+    function test_Settle_RevertsBeforePeriodEnds() public {
+        _recordVerttBooking();
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.PeriodNotEnded.selector, 0));
+        registry.settle(0);
+    }
+
+    function test_Settle_OnlyDebtor() public {
+        _recordVerttBooking();
+        vm.warp(START + PERIOD);
+        vm.prank(sbb);
+        vm.expectRevert(
+            abi.encodeWithSelector(SettlementRegistry.NotDebtor.selector, SettlementRegistry.Operator.Vertt)
+        );
+        registry.settle(0);
+    }
+
+    function test_Settle_RevertsWithoutApproval() public {
+        _recordVerttBooking();
+        vm.warp(START + PERIOD);
+        vm.prank(vertt);
+        vm.expectRevert(bytes("allowance"));
+        registry.settle(0);
+        assertFalse(registry.getPeriod(0).settled);
+    }
+
+    function test_Settle_OnlyOnce() public {
+        _recordVerttBooking();
+        vm.warp(START + PERIOD);
+        vm.startPrank(vertt);
+        usdc.approve(address(registry), type(uint256).max);
+        registry.settle(0);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.PeriodAlreadySettled.selector, 0));
+        registry.settle(0);
+        vm.stopPrank();
+    }
+
+    function test_Settle_ZeroNetMovesNothing() public {
+        _recordCancelledSbbBooking();
+        vm.warp(START + PERIOD);
+        vm.prank(vertt);
+        registry.settle(0);
+        assertTrue(registry.getPeriod(0).settled);
+        assertEq(usdc.balanceOf(vertt), 1_000e6);
+        assertEq(usdc.balanceOf(sbb), 1_000e6);
+    }
+
+    // ------------------------------------------------------------------ admin
+
+    function test_Admin_OnlyOwner() public {
+        vm.prank(stranger);
+        vm.expectRevert(SettlementRegistry.NotOwner.selector);
+        registry.setCommission(SettlementRegistry.Operator.Vertt, 1000);
+    }
+}

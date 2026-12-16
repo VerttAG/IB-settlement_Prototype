@@ -25,21 +25,26 @@ class RideToRecord:
         return f"{self.booking_id} leg {self.leg_seq} ({self.operator.value} {self.leg_type.value}, {self.co2_grams} g)"
 
 
-def rides_from_records(records: list[BookingRecord]) -> list[RideToRecord]:
-    """Rides of paid bookings (stand-in for 'completed'), oldest booking first, legs in order."""
-    paid = sorted((r for r in records if r.booking.status is BookingStatus.PAID), key=lambda r: r.booking.booked_at)
+def rides_of(record: BookingRecord) -> list[RideToRecord]:
+    """Rides of one booking, legs in order; none if the booking is not paid (stand-in for 'completed')."""
+    if record.booking.status is not BookingStatus.PAID:
+        return []
     return [
         RideToRecord(
-            booking_id=r.booking_id,
+            booking_id=record.booking_id,
             leg_seq=leg.seq,
             operator=leg.operator,
             leg_type=leg.type,
             co2_grams=leg.co2_grams,
-            booked_at=int(r.booking.booked_at.timestamp()),
+            booked_at=int(record.booking.booked_at.timestamp()),
         )
-        for r in paid
-        for leg in r.legs
+        for leg in record.legs
     ]
+
+
+def rides_from_records(records: list[BookingRecord]) -> list[RideToRecord]:
+    """Rides of paid bookings, oldest booking first, legs in order."""
+    return [ride for r in sorted(records, key=lambda r: r.booking.booked_at) for ride in rides_of(r)]
 
 
 def load_rides(path: str | Path) -> list[RideToRecord]:

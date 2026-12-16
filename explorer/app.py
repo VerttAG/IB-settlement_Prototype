@@ -1,4 +1,4 @@
-"""CO2 explorer: dashboard of what Co2Registry holds on chain.
+"""On-chain explorer: dashboard of what Co2Registry and SettlementRegistry hold on chain.
 
     .venv/bin/streamlit run explorer/app.py
 """
@@ -18,7 +18,7 @@ import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from explorer.chain_reader import Co2RegistryReader, EventCache  # noqa: E402
+from explorer.chain_reader import Co2RegistryReader, EventCache, SettlementCache, SettlementReader  # noqa: E402
 from simulator.__main__ import load_dotenv  # noqa: E402
 
 TZ = ZoneInfo("Europe/Zurich")
@@ -28,7 +28,7 @@ TOTAL_COLOR = "#4a4a4a"  # neutral: a sum of both operators, not a third categor
 COLOR_SCALE = alt.Scale(domain=list(OPERATOR_COLORS), range=list(OPERATOR_COLORS.values()))
 
 load_dotenv(ROOT / ".env")
-st.set_page_config(page_title="CO₂ Registry Explorer", page_icon="🌱", layout="wide")
+st.set_page_config(page_title="CO₂ & Settlement Explorer", page_icon="🌱", layout="wide")
 
 
 # ------------------------------------------------------------------ sidebar
@@ -37,7 +37,11 @@ st.set_page_config(page_title="CO₂ Registry Explorer", page_icon="🌱", layou
 with st.sidebar:
     st.header("Connection")
     rpc_url = st.text_input("RPC URL", os.environ.get("RPC_URL", "http://127.0.0.1:8545"))
-    registry = st.text_input("Registry address", os.environ.get("REGISTRY_ADDRESS", ""))
+    registry = st.text_input("Co2Registry address", os.environ.get("REGISTRY_ADDRESS", ""))
+    settlement_address = st.text_input(
+        "SettlementRegistry address", os.environ.get("SETTLEMENT_ADDRESS", ""),
+        help="Leave empty to show CO₂ only.",
+    )
     from_block = st.number_input(
         "Scan from block", min_value=0, value=int(os.environ.get("DEPLOY_BLOCK", 0)),
         help="Block the contract was deployed in. Set it on Sepolia so the explorer does not scan the whole chain.",
@@ -51,6 +55,11 @@ with st.sidebar:
 @st.cache_resource(show_spinner=False)
 def get_reader(rpc: str, address: str) -> Co2RegistryReader:
     return Co2RegistryReader(rpc, address)
+
+
+@st.cache_resource(show_spinner=False)
+def get_settlement(rpc: str, address: str, settlement: str) -> SettlementReader:
+    return SettlementReader(get_reader(rpc, address), settlement)
 
 
 def kg(grams: float) -> str:
@@ -68,7 +77,7 @@ def link(base: str | None, kind: str, value: str) -> str | None:
 # ------------------------------------------------------------------ dashboard
 
 
-st.title("CO₂ Registry Explorer")
+st.title("CO₂ & Settlement Explorer")
 
 if not registry:
     st.info("Enter the Co2Registry address in the sidebar (or set REGISTRY_ADDRESS in .env).")
@@ -80,6 +89,14 @@ except Exception as exc:
     get_reader.clear()
     st.error(f"Could not connect: {exc}")
     st.stop()
+
+settlement = None
+if settlement_address:
+    try:
+        settlement = get_settlement(rpc_url, registry, settlement_address)
+    except Exception as exc:
+        get_settlement.clear()
+        st.error(f"Could not load the SettlementRegistry: {exc}")
 
 
 # ------------------------------------------------------------------ blockchain explorer view
@@ -104,13 +121,34 @@ def gwei(wei: int) -> str:
 
 
 def address_labels(state) -> dict[str, str]:
-    labels = {reader.contract.address.lower(): "Co2Registry contract", state.owner.lower(): "Owner"}
+    labels = {state.owner.lower(): "Owner"}
     for addr, (op, _active) in state.reporters.items():
-        labels[addr.lower()] = f"{op} reporter"
+        labels[addr.lower()] = f"{op} account"
+    for addr, (name, _contract) in reader.known.items():
+        labels[addr.lower()] = f"{name} contract"
     return labels
 
 
-def blockchain_view(rides: pd.DataFrame, state, explorer: str | None) -> None:
+def chf(amount: float) -> str:
+    return f"CHF {amount:,.2f}"
+
+
+def transactions(rides: pd.DataFrame, s_events: pd.DataFrame, payments: pd.DataFrame) -> pd.DataFrame:
+    """All transactions the dashboard knows about, one row each, oldest first."""
+    rows = [{"tx_hash": r.tx_hash, "block": r.block, "sender": r.reporter, "contract": "Co2Registry",
+             "method": "recordRide", "what": f"{r.booking_id} leg {r.leg_seq} ({r.operator}, {r.co2_kg:.3f} kg CO₂)"}
+            for r in rides.itertuples()]
+    rows += [{"tx_hash": e.tx_hash, "block": e.block, "sender": e.reporter, "contract": "SettlementRegistry",
+              "method": "recordEvent",
+              "what": f"{e.booking_id} ev{e.seq} {e.event_type} {e.payer}→{e.payee} {chf(e.amount_chf)}"}
+             for e in s_events.itertuples()]
+    rows += [{"tx_hash": p.tx_hash, "block": p.block, "sender": p.payer, "contract": "SettlementRegistry",
+              "method": "settle", "what": f"period {p.period}: {p.debtor} pays {p.creditor} {chf(p.amount_chf)}"}
+             for p in payments.itertuples()]
+    return pd.DataFrame(rows).sort_values("block", kind="stable").reset_index(drop=True)
+
+
+def blockchain_view(txs: pd.DataFrame, state, explorer: str | None) -> None:
     labels = address_labels(state)
 
     def who(addr: str | None) -> str:
@@ -120,19 +158,19 @@ def blockchain_view(rides: pd.DataFrame, state, explorer: str | None) -> None:
         return f"`{addr}`" + (f" ({label})" if label else "")
 
     st.caption(
-        "Every ride is one transaction sent to the Co2Registry contract. Below are the blocks and transactions "
-        "that contain them, as a block explorer like Etherscan shows them."
+        "Every ride, settlement event and settlement payment is one transaction sent to a contract. Below are "
+        "the blocks and transactions that contain them, as a block explorer like Etherscan shows them."
     )
     m = st.columns(4)
     m[0].metric("Latest block", f"{state.latest_block:,}")
     m[1].metric("Chain ID", state.chain_id)
-    m[2].metric("Blocks with rides", rides["block"].nunique())
-    m[3].metric("Ride transactions", rides["tx_hash"].nunique())
+    m[2].metric("Blocks with our transactions", txs["block"].nunique())
+    m[3].metric("Our transactions", txs["tx_hash"].nunique())
 
     left, right = st.columns(2)
     with left:
         st.subheader("Latest blocks")
-        blocks = [cached_block(rpc_url, registry, int(n)) for n in sorted(rides["block"].unique())[::-1][:10]]
+        blocks = [cached_block(rpc_url, registry, int(n)) for n in sorted(txs["block"].unique())[::-1][:10]]
         st.dataframe(
             pd.DataFrame([{
                 "Block": b["number"],
@@ -145,26 +183,25 @@ def blockchain_view(rides: pd.DataFrame, state, explorer: str | None) -> None:
         )
     with right:
         st.subheader("Latest transactions")
-        latest = rides.iloc[::-1].head(10)
+        latest = txs.iloc[::-1].head(10)
         st.dataframe(
             pd.DataFrame([{
                 "Tx hash": short(r.tx_hash),
                 "Block": r.block,
-                "From": labels.get(r.reporter.lower(), short(r.reporter)),
-                "To": "Co2Registry",
-                "Method": "recordRide",
-                "Ride": f"{r.booking_id} / leg {r.leg_seq}",
+                "From": labels.get(r.sender.lower(), short(r.sender)),
+                "To": r.contract,
+                "Method": r.method,
             } for r in latest.itertuples()]),
             hide_index=True, width="stretch",
         )
 
     st.subheader("Transaction details")
-    options = rides.iloc[::-1]
+    options = txs.iloc[::-1]
+    what = dict(zip(options["tx_hash"], options["block"].astype(str) + "  ·  " + options["method"] + "  ·  " + options["what"]))
     choice = st.selectbox(
         "Transaction",
         options["tx_hash"].tolist(),
-        format_func=lambda h: (lambda r: f"{h[:18]}…  ·  block {r.block}  ·  {r.booking_id} leg {r.leg_seq} "
-                                         f"({r.operator}, {r.co2_kg:.3f} kg)")(options[options.tx_hash == h].iloc[0]),
+        format_func=lambda h: f"{h[:18]}…  ·  block {what[h]}",
         key="tx_choice",
     )
     pasted = st.text_input("…or paste any transaction hash", key="tx_pasted", placeholder="0x…").strip()
@@ -214,9 +251,13 @@ def blockchain_view(rides: pd.DataFrame, state, explorer: str | None) -> None:
                     pretty["co2Grams"] = f"{args['co2Grams']} ({args['co2Grams'] / 1000:.3f} kg)"
                 if "bookedAt" in pretty:
                     pretty["bookedAt"] = f"{args['bookedAt']} ({datetime.fromtimestamp(args['bookedAt'], TZ):%d.%m.%Y %H:%M:%S})"
+                if "eventType" in pretty:
+                    pretty["eventType"] = f"{args['eventType']} ({['Transfer', 'Commission', 'Reversal'][args['eventType']]})"
+                if "amountRappen" in pretty:
+                    pretty["amountRappen"] = f"{args['amountRappen']} ({chf(args['amountRappen'] / 100)})"
                 st.json(pretty)
             else:
-                st.info("Not a call to the Co2Registry contract.")
+                st.info("Not a call to one of the project's contracts.")
 
     with logs_tab:
         st.caption("Events the contract emitted during this transaction. Topic 0 is the hash of the event signature; "
@@ -253,26 +294,165 @@ def blockchain_view(rides: pd.DataFrame, state, explorer: str | None) -> None:
             st.markdown("**Transactions in this block:** " + ", ".join(f"`{short(h)}`" for h in b["transactions"]))
 
 
+# ------------------------------------------------------------------ settlement view
+
+GROSS_COLOR = "#c9c9c9"  # neutral: obligations before netting, not an operator
+
+
+def duration(seconds: int) -> str:
+    if seconds % 86400 == 0:
+        days = seconds // 86400
+        return "1 week" if days == 7 else f"{days} days"
+    return f"{seconds // 60} min" if seconds % 60 == 0 else f"{seconds} s"
+
+
+def direction(net: float) -> str:
+    return "Vertt → SBB" if net > 0 else "SBB → Vertt" if net < 0 else "nothing owed"
+
+
+def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: str | None) -> None:
+    sym = s.token_symbol
+    st.caption(
+        f"B2B settlement between Vertt and SBB. Each event goes into the netting period ({duration(s.period_length)}) "
+        f"in which it is recorded on chain. When a period has ended, the operator that owes the net amount pays it "
+        f"in {sym} through the contract, directly to the other operator. Prototype assumption: 1 {sym} = 1 CHF."
+    )
+    current = next(p for p in s.periods if p.period == s.current_period)
+    gross_settled = sum(p.gross_chf for p in s.periods if p.settled)
+    m = st.columns(6)
+    m[0].metric("Settlement events", s.event_count)
+    m[1].metric("Gross obligations", chf(s.total_gross_chf), help="Sum of all recorded amounts, without netting")
+    m[2].metric("Paid after netting", chf(s.total_settled_chf),
+                delta=f"{1 - s.total_settled_chf / gross_settled:.0%} less money moved" if gross_settled else None,
+                delta_color="off", help="Compared with the gross amount of the settled periods")
+    m[3].metric(f"Open period {s.current_period}", chf(abs(current.net_chf)),
+                help=f"{direction(current.net_chf)} so far · ends {s.current_period_end.astimezone(TZ):%H:%M:%S}")
+    m[4].metric(f"Vertt {sym}", f"{s.balances['Vertt']:,.2f}")
+    m[5].metric(f"SBB {sym}", f"{s.balances['SBB']:,.2f}")
+
+    if events.empty:
+        st.info("No settlement events on chain yet.")
+        return
+
+    paid_tx = {p.period: p.tx_hash for p in payments.itertuples()} if not payments.empty else {}
+    paid_at = {p.period: p.settled_at for p in payments.itertuples()} if not payments.empty else {}
+    now = datetime.now(TZ)
+
+    def status(p) -> str:
+        if p.settled:
+            return f"Settled {paid_at[p.period]:%H:%M:%S}" if p.period in paid_at else "Settled"
+        if p.end.astimezone(TZ) > now:
+            return f"Open until {p.end.astimezone(TZ):%H:%M:%S}"
+        return "Due: waiting for payment"
+
+    periods = pd.DataFrame([{
+        "period": p.period,
+        "start": p.start.astimezone(TZ),
+        "end": p.end.astimezone(TZ),
+        "events": p.event_count,
+        "gross": p.gross_chf,
+        "net": abs(p.net_chf),
+        "direction": direction(p.net_chf),
+        "status": status(p),
+        "tx": (link(explorer, "tx", paid_tx[p.period]) or paid_tx[p.period]) if p.period in paid_tx else None,
+    } for p in s.periods if p.event_count])
+
+    st.subheader("Gross obligations vs. net payment per period")
+    bars = pd.concat([
+        periods.assign(kind="Gross (without netting)", chf_amount=periods["gross"]),
+        periods.assign(kind=["Net paid by " + d.split(" ")[0] if d != "nothing owed" else "Gross (without netting)"
+                             for d in periods["direction"]], chf_amount=periods["net"]),
+    ]).assign(layer=lambda d: ["gross"] * len(periods) + ["net"] * len(periods))
+    bars["period_label"] = "Period " + bars["period"].astype(str)
+    scale = alt.Scale(domain=["Gross (without netting)", "Net paid by Vertt", "Net paid by SBB"],
+                      range=[GROSS_COLOR, OPERATOR_COLORS["Vertt"], OPERATOR_COLORS["SBB"]])
+    tooltip = [
+        alt.Tooltip("period_label:N", title="Period"),
+        alt.Tooltip("events:Q", title="Events"),
+        alt.Tooltip("gross:Q", title="Gross CHF", format=",.2f"),
+        alt.Tooltip("net:Q", title="Net CHF", format=",.2f"),
+        alt.Tooltip("direction:N", title="Net direction"),
+        alt.Tooltip("status:N", title="Status"),
+    ]
+    base = alt.Chart(bars).encode(
+        x=alt.X("period_label:N", title=None, sort=alt.SortField("period"), axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("chf_amount:Q", title="CHF"),
+        color=alt.Color("kind:N", scale=scale, title=None, legend=alt.Legend(orient="top")),
+        tooltip=tooltip,
+    )
+    gross_bars = base.transform_filter(alt.datum.layer == "gross").mark_bar(
+        size=44, cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+    net_bars = base.transform_filter(alt.datum.layer == "net").mark_bar(
+        size=22, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, stroke="white", strokeWidth=2)
+    st.altair_chart((gross_bars + net_bars).properties(height=300), width="stretch")
+
+    st.subheader("Netting periods")
+    st.dataframe(
+        periods.iloc[::-1], hide_index=True, width="stretch",
+        column_config={
+            "period": st.column_config.NumberColumn("Period", format="%d"),
+            "start": st.column_config.DatetimeColumn("Start", format="HH:mm:ss"),
+            "end": st.column_config.DatetimeColumn("End", format="HH:mm:ss"),
+            "events": "Events",
+            "gross": st.column_config.NumberColumn("Gross CHF", format="%.2f"),
+            "net": st.column_config.NumberColumn("Net CHF", format="%.2f"),
+            "direction": "Net direction",
+            "status": "Status",
+            "tx": st.column_config.LinkColumn("Payment tx", display_text=r"https://.*/tx/(0x.{10}).*")
+            if explorer else st.column_config.TextColumn("Payment tx"),
+        },
+    )
+
+    st.subheader("Settlement events")
+    table = events.iloc[::-1].assign(
+        flow=lambda d: d["payer"] + " → " + d["payee"],
+        refers=lambda d: ["" if r == 0 else f"ev{r}" for r in d["refers_to_seq"]],
+        tx=lambda d: [link(explorer, "tx", h) or h for h in d["tx_hash"]],
+    )[["recorded_at", "period", "booking_id", "seq", "event_type", "flow", "amount_chf", "refers", "tx"]]
+    st.dataframe(
+        table, hide_index=True, width="stretch",
+        column_config={
+            "recorded_at": st.column_config.DatetimeColumn("Recorded", format="DD.MM.YYYY HH:mm:ss"),
+            "period": st.column_config.NumberColumn("Period", format="%d"),
+            "booking_id": "Booking",
+            "seq": st.column_config.NumberColumn("Event", format="ev%d"),
+            "event_type": "Type",
+            "flow": "Payer → payee",
+            "amount_chf": st.column_config.NumberColumn("CHF", format="%.2f"),
+            "refers": "Refers to",
+            "tx": st.column_config.LinkColumn("Transaction", display_text=r"https://.*/tx/(0x.{10}).*")
+            if explorer else st.column_config.TextColumn("Transaction"),
+        },
+    )
+    st.download_button("Download CSV", events.to_csv(index=False), "settlement_events_on_chain.csv", "text/csv")
+
+
 @st.fragment(run_every=every if auto else None)
 def dashboard() -> None:
     key = f"cache:{rpc_url}:{registry}"
+    s_key = f"settlement:{rpc_url}:{settlement_address}"
     try:
         cache = reader.update(st.session_state.get(key, EventCache()), from_block=int(from_block))
         state = reader.state(cache.reporters)
+        s_cache = s_state = None
+        if settlement:
+            s_cache = settlement.update(st.session_state.get(s_key, SettlementCache()), from_block=int(from_block))
+            s_state = settlement.state(s_cache)
     except Exception as exc:
         st.error(f"Reading the chain failed: {exc}")
         return
     st.session_state[key] = cache
+    if settlement:
+        st.session_state[s_key] = s_cache
     explorer = reader.explorer_url
 
     st.caption(
-        f"Contract `{reader.contract.address}` · chain {state.chain_id} · block {state.latest_block:,} · "
-        f"updated {datetime.now(TZ):%H:%M:%S}"
+        f"Chain {state.chain_id} · block {state.latest_block:,} · updated {datetime.now(TZ):%H:%M:%S}"
     )
 
     rides = pd.DataFrame([r.__dict__ for r in cache.rides])
     if rides.empty:
-        st.info("No rides on chain yet. Start the simulator to stream rides into the contract.")
+        st.info("Nothing on chain yet. Start the simulator to stream bookings into the contracts.")
         return
     rides["recorded_at"] = pd.to_datetime(rides["recorded_at"]).dt.tz_convert(TZ)
     rides["booked_at"] = pd.to_datetime(rides["booked_at"]).dt.tz_convert(TZ)
@@ -290,9 +470,18 @@ def dashboard() -> None:
     if state.ride_count != len(rides):
         st.warning(f"Contract reports {state.ride_count} rides but {len(rides)} events were read: check 'Scan from block'.")
 
-    tab_overview, tab_rides, tab_chain, tab_contract = st.tabs(
-        ["Overview", "Rides", "Blockchain", "Contract"]
-    )
+    s_events = pd.DataFrame([e.__dict__ for e in s_cache.events]) if s_cache else pd.DataFrame()
+    payments = pd.DataFrame([p.__dict__ for p in s_cache.payments]) if s_cache else pd.DataFrame()
+    for df, col in ((s_events, "recorded_at"), (payments, "settled_at")):
+        if not df.empty:
+            df[col] = pd.to_datetime(df[col]).dt.tz_convert(TZ)
+
+    names = ["Overview", "Rides", *(["Settlement"] if settlement else []), "Blockchain", "Contracts"]
+    tabs = dict(zip(names, st.tabs(names)))
+    tab_overview, tab_rides, tab_chain, tab_contract = (tabs[n] for n in ("Overview", "Rides", "Blockchain", "Contracts"))
+    if settlement:
+        with tabs["Settlement"]:
+            settlement_view(s_state, s_events, payments, explorer)
 
     with tab_overview:
         left, right = st.columns([3, 2])
@@ -381,17 +570,35 @@ def dashboard() -> None:
         st.download_button("Download CSV", rides.to_csv(index=False), "co2_rides_on_chain.csv", "text/csv")
 
     with tab_chain:
-        blockchain_view(rides, state, explorer)
+        blockchain_view(transactions(rides, s_events, payments), state, explorer)
+
+    def address_line(label: str, addr: str) -> None:
+        st.markdown(f"**{label}:** `{addr}`"
+                    + (f" · [view on explorer]({link(explorer, 'address', addr)})" if explorer else ""))
 
     with tab_contract:
-        st.markdown(f"**Address:** `{reader.contract.address}`"
-                    + (f" · [view on explorer]({link(explorer, 'address', reader.contract.address)})" if explorer else ""))
+        st.subheader("Co2Registry")
+        address_line("Address", reader.contract.address)
         st.markdown(f"**Owner:** `{state.owner}`")
         st.markdown("**Reporters**")
         st.dataframe(
             pd.DataFrame([{"address": a, "operator": op, "active": act} for a, (op, act) in state.reporters.items()]),
             hide_index=True, width="stretch",
         )
+        if s_state:
+            st.subheader("SettlementRegistry")
+            address_line("Address", s_state.address)
+            address_line(f"Stablecoin ({s_state.token_symbol}, {s_state.token_decimals} decimals)", s_state.token_address)
+            st.markdown(
+                f"**Netting period:** {duration(s_state.period_length)} · "
+                f"**Commission** SBB pays Vertt on train tickets Vertt sells: {s_state.commission_bps / 100:g} % "
+                f"(rounded half up to the Rappen) · **Assumption:** 1 {s_state.token_symbol} = 1 CHF"
+            )
+            st.dataframe(
+                pd.DataFrame([{"operator": op, "account": a, f"{s_state.token_symbol} balance": s_state.balances[op]}
+                              for op, a in s_state.accounts.items()]),
+                hide_index=True, width="stretch",
+            )
 
 
 dashboard()

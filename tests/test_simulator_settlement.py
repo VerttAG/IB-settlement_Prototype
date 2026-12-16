@@ -1,0 +1,66 @@
+import unittest
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+
+from model import Operator, SettlementEventType, load_bookings
+from simulator.settlement import net_rappen, settlement_events_of
+from simulator.timeline import steps_from_records
+
+DATA = Path(__file__).resolve().parent.parent / "data" / "26 booking exports for InnoBooster.json"
+
+
+class TestSettlementStream(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.records = load_bookings(DATA)
+        cls.events = {r.booking_id: settlement_events_of(r) for r in cls.records}
+
+    def test_only_b2b_events(self):
+        all_events = [e for evs in self.events.values() for e in evs]
+        self.assertEqual(len(all_events), 42)
+        self.assertTrue(all(e.payer in (Operator.VERTT, Operator.SBB) for e in all_events))
+
+    def test_net_matches_export_summary(self):
+        """The contract's per-booking net, computed the same way, equals summary.settlement."""
+        for rec in self.records:
+            s = rec.summary.settlement
+            expected = 0 if s.payer is None else int(s.amount_chf * 100) * (1 if s.payer is Operator.VERTT else -1)
+            self.assertEqual(net_rappen(self.events[rec.booking_id]), expected, rec.booking_id)
+
+    def test_commission_follows_contract_rule(self):
+        """5 % of the transfer, rounded half up, only on bookings Vertt sold (SettlementRegistry.commissionOf)."""
+        for evs in self.events.values():
+            by_seq = {e.seq: e for e in evs}
+            for e in evs:
+                if e.event_type is SettlementEventType.COMMISSION:
+                    transfer = by_seq[e.refers_to_seq]
+                    self.assertIs(transfer.event_type, SettlementEventType.B2B_TRANSFER)
+                    self.assertIs(e.seller, Operator.VERTT)
+                    expected = (Decimal(transfer.amount_rappen) * Decimal("0.05")).quantize(0, ROUND_HALF_UP)
+                    self.assertEqual(e.amount_rappen, int(expected))
+
+    def test_reversals_undo_an_earlier_event(self):
+        for evs in self.events.values():
+            by_seq = {e.seq: e for e in evs}
+            for e in evs:
+                if e.event_type is SettlementEventType.REVERSAL:
+                    ref = by_seq[e.refers_to_seq]
+                    self.assertLess(ref.seq, e.seq)
+                    self.assertEqual(ref.amount_rappen, e.amount_rappen)
+                    self.assertIsNot(ref.payer, e.payer)
+
+    def test_seller_pays_the_transfer(self):
+        for evs in self.events.values():
+            for e in evs:
+                if e.event_type is SettlementEventType.B2B_TRANSFER:
+                    self.assertIs(e.payer, e.seller)
+
+    def test_timeline_has_every_booking_once(self):
+        steps = steps_from_records(self.records)
+        self.assertEqual(len(steps), 26)
+        self.assertEqual(sum(len(s.rides) for s in steps), 45)
+        self.assertEqual(sum(len(s.events) for s in steps), 42)
+
+
+if __name__ == "__main__":
+    unittest.main()

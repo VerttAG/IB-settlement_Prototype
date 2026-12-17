@@ -90,3 +90,6 @@ cd contracts && forge test                # smart contracts
 
 - Tested on a local chain. Deployment to the Sepolia testnet with testnet USDC is planned.
 - Prototype assumption: 1 USDC = 1 CHF. A CHF stablecoin such as Frankencoin (ZCHF) is a potential implementation choice.
+
+## Disclamer
+Any concepts, models, data, software elements, or recommendations included are provided solely for research, demonstration, or illustrative purposes. They are not intended for production use, system integration, or operational implementation and do not constitute any representation regarding regulatory compliance. Any use in operational or regulatory-relevant contexts is outside the scope of responsibility of the IFZ HSLU.

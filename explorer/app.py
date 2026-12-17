@@ -552,6 +552,10 @@ def dashboard() -> None:
             settlement_dashboard(reader)
 
 
-st.title("CO₂ & Settlement Explorer")
-st.caption("Vertt and SBB on-chain activity")
+heading, cover = st.columns([3, 2], vertical_alignment="center")
+with heading:
+    st.title("CO₂ & Settlement Explorer")
+    st.caption("Vertt and SBB on-chain activity")
+with cover:
+    st.image(Path(__file__).with_name("coverimage.png"), width=480)
 dashboard()

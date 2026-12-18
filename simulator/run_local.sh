@@ -9,7 +9,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RPC=http://127.0.0.1:${ANVIL_PORT:-8545}
 EXPLORER_PORT=8501
-# anvil default accounts 0 (owner), 1 (Vertt), 2 (SBB): public test keys, local use only
+# Anvil account 3 represents the intermodal booking platform.
+BOOKING_PLATFORM_KEY=$(cast wallet private-key "test test test test test test test test test test test junk" 3)
+BOOKING_PLATFORM=$(cast wallet address "$BOOKING_PLATFORM_KEY")
+export BOOKING_PLATFORM
 OWNER_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 VERTT_KEY=0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d
 SBB_KEY=0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a
@@ -46,7 +49,8 @@ if [[ "${NO_EXPLORER:-0}" != 1 ]]; then
   (sleep 3 && open "http://localhost:$EXPLORER_PORT" 2>/dev/null) &
 fi
 
-VERTT_REPORTER_KEY=$VERTT_KEY SBB_REPORTER_KEY=$SBB_KEY .venv/bin/python -m simulator "$@"
+BOOKING_PLATFORM_KEY=$BOOKING_PLATFORM_KEY VERTT_REPORTER_KEY=$VERTT_KEY SBB_REPORTER_KEY=$SBB_KEY \
+  .venv/bin/python -m simulator "$@"
 
 echo "Simulator done. Chain and explorer keep running: Ctrl+C to stop."
 wait "${PIDS[0]}"

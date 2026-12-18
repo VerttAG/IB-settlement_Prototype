@@ -1,8 +1,12 @@
 import unittest
+from threading import Event
+from unittest.mock import Mock
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from model import Operator, SettlementEventType, load_bookings
+from simulator.__main__ import replay_booking
+from simulator.chain import RideHold
 from simulator.settlement import net_rappen, settlement_events_of
 from simulator.timeline import steps_from_records
 
@@ -60,6 +64,40 @@ class TestSettlementStream(unittest.TestCase):
         self.assertEqual(len(steps), 26)
         self.assertEqual(sum(len(s.rides) for s in steps), 45)
         self.assertEqual(sum(len(s.events) for s in steps), 42)
+
+    def test_resume_after_incomplete_ride(self):
+        step = steps_from_records(self.records)[0]
+        settlement = Mock()
+        co2 = Mock()
+        signer = object()
+        settlement.is_recorded.side_effect = [False, True, True]
+        settlement.ride_hold.side_effect = [
+            RideHold(0, 2517, False, False),
+            RideHold(0, 2517, True, False),
+            RideHold(0, 2517, True, True),
+        ]
+        co2.is_recorded.side_effect = [False, False, True, False, True, True]
+        co2.record_ride.side_effect = [Mock(), RuntimeError("leg failed"), Mock()]
+        with self.assertRaisesRegex(RuntimeError, "leg failed"):
+            replay_booking(step, co2, settlement, signer, 0, Event())
+        settlement.fund_ride.assert_called_once()
+        settlement.confirm_journey_completion.assert_not_called()
+
+        replay_booking(step, co2, settlement, signer, 0, Event())
+        replay_booking(step, co2, settlement, signer, 0, Event())
+        settlement.record_booking.assert_called_once_with(step.events)
+        settlement.fund_ride.assert_called_once()
+        settlement.confirm_journey_completion.assert_called_once_with(signer, step.booking_id, 0)
+
+    def test_cancelled_booking_records_reversals_without_funding(self):
+        step = next(s for s in steps_from_records(self.records) if s.events and not s.rides)
+        settlement = Mock()
+        settlement.is_recorded.return_value = False
+        settlement.ride_hold.return_value = RideHold(0, 0, False, False)
+        replay_booking(step, Mock(), settlement, object(), 0, Event())
+        settlement.record_booking.assert_called_once_with(step.events)
+        settlement.fund_ride.assert_not_called()
+        settlement.confirm_journey_completion.assert_not_called()
 
 
 if __name__ == "__main__":

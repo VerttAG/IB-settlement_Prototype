@@ -110,6 +110,7 @@ def chf(amount: float) -> str:
 
 def transactions(
     *, rides: pd.DataFrame | None = None, events: pd.DataFrame | None = None, payments: pd.DataFrame | None = None,
+    ride_transactions: list[dict] | None = None,
 ) -> pd.DataFrame:
     """Transactions for the current registry, one row each, oldest first."""
     rows = [{"tx_hash": r.tx_hash, "block": r.block, "sender": r.reporter, "contract": "Co2Registry",
@@ -119,11 +120,18 @@ def transactions(
               "method": "recordEvent",
               "what": f"{e.booking_id} ev{e.seq} {e.event_type} {e.payer}→{e.payee} {chf(e.amount_chf)}"}
              for e in events.itertuples()] if events is not None else []
+    rows.extend(ride_transactions or [])
     rows += [{"tx_hash": p.tx_hash, "block": p.block, "sender": p.payer, "contract": "SettlementRegistry",
               "method": "settle", "what": f"period {p.period}: {p.debtor} pays {p.creditor} {chf(p.amount_chf)}"}
              for p in payments.itertuples()] if payments is not None else []
     txs = pd.DataFrame(rows)
-    return txs.sort_values("block", kind="stable").reset_index(drop=True) if rows else txs
+    if txs.empty:
+        return txs
+    # A booking can emit several entries and the last completion can also settle a period.
+    batches = txs["tx_hash"].duplicated(keep=False) & (txs["method"] == "recordEvent")
+    txs.loc[batches, "method"] = "recordBooking"
+    txs["what"] = txs.groupby("tx_hash")["what"].transform(" · ".join)
+    return txs.drop_duplicates("tx_hash").sort_values("block", kind="stable").reset_index(drop=True)
 
 
 def blockchain_view(
@@ -261,18 +269,18 @@ def direction(net: float) -> str:
 
 
 def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: str | None) -> None:
-    current = next(p for p in s.periods if p.period == s.current_period)
     gross_settled = sum(p.gross_chf for p in s.periods if p.settled)
-    current_end = s.current_period_end.astimezone(TZ)
-    gross, paid, open_period = st.columns(3)
+    gross, paid, held = st.columns(3)
     with gross:
         metric_card("Gross obligations", chf(s.total_gross_chf), f"{s.event_count:,} settlement events")
     with paid:
         reduction = (
-            f"{1 - s.total_settled_chf / gross_settled:.0%} less moved in settled periods"
+            f"{1 - s.total_settled_chf / gross_settled:.0%} below gross in settled periods"
             if gross_settled else "No gross obligations settled yet"
         )
         metric_card("Paid after netting", chf(s.total_settled_chf), reduction)
+    with held:
+        metric_card("Held for settlement", f"{s.escrow_balance:,.2f} {s.token_symbol}", "Registry token balance")
 
     if events.empty:
         st.info("No settlement events on chain yet.")
@@ -285,6 +293,8 @@ def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: s
     def status(p) -> str:
         if p.settled:
             return f"Settled {paid_at[p.period]:%H:%M:%S}" if p.period in paid_at else "Settled"
+        if p.pending_rides:
+            return f"Awaiting funding or completion ({p.pending_rides})"
         if p.end.astimezone(TZ) > now:
             return f"Open until {p.end.astimezone(TZ):%H:%M:%S}"
         return "Due: waiting for payment"
@@ -509,7 +519,8 @@ def settlement_dashboard(reader: Co2RegistryReader) -> None:
     with st.expander("Blockchain activity"):
         labels = {addr.lower(): f"{op} account" for op, addr in state.accounts.items()}
         blockchain_view(
-            transactions(events=events, payments=payments), reader, cache.chain_id, cache.next_block - 1,
+            transactions(events=events, payments=payments, ride_transactions=cache.ride_transactions),
+            reader, cache.chain_id, cache.next_block - 1,
             labels, explorer, "settlement",
         )
 

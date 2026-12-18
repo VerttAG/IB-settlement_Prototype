@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from web3 import Web3
+from web3.exceptions import BadFunctionCallOutput, ContractLogicError
 
 from simulator.chain import ERC20_ABI, SETTLEMENT_ABI_PATH, load_abi
 
@@ -275,6 +276,7 @@ class PeriodRow:
     gross_chf: float
     event_count: int
     settled: bool
+    pending_rides: int = 0
 
 
 @dataclass(frozen=True)
@@ -293,6 +295,7 @@ class SettlementState:
     total_gross_chf: float
     total_settled_chf: float
     periods: list[PeriodRow]
+    escrow_balance: float = 0
 
 
 @dataclass
@@ -301,6 +304,7 @@ class SettlementCache:
     next_block: int = 0
     events: list[SettlementRow] = field(default_factory=list)
     payments: list[PaymentRow] = field(default_factory=list)
+    ride_transactions: list[dict] = field(default_factory=list)
 
 
 class SettlementReader:
@@ -319,6 +323,11 @@ class SettlementReader:
         self.token_decimals = self.token.functions.decimals().call()
         self.genesis = f.genesis().call()
         self.period_length = f.periodLength().call()
+        try:
+            self.booking_platform = f.bookingPlatform().call()
+        except (BadFunctionCallOutput, ContractLogicError):
+            # Older deployments have no escrow or booking-platform getter.
+            self.booking_platform = None
         base.add_known("SettlementRegistry", self.contract)
         base.add_known(f"{self.token_symbol} token", self.token)
 
@@ -334,10 +343,22 @@ class SettlementReader:
         ev = self.contract.events
         recorded, settled = _logs_chunked([ev.SettlementEventRecorded, ev.PeriodSettled], start, latest,
                                           self.base.chunk_size)
+        funded, completed = [], []
+        if self.booking_platform:
+            funded, completed = _logs_chunked([ev.RideFunded, ev.RideCompleted], start, latest, self.base.chunk_size)
+        updates = SettlementCache()
+        for logs, method, sender in ((funded, "fundRide", "payer"), (completed, "confirmJourneyCompletion", "reporter")):
+            for log in logs:
+                args = log["args"]
+                updates.ride_transactions.append({
+                    "tx_hash": _hex(log["transactionHash"]), "block": log["blockNumber"],
+                    "sender": args[sender], "contract": "SettlementRegistry", "method": method,
+                    "what": f"{args['bookingId']} · period {args['period']}",
+                })
         for log in recorded:
             a = log["args"]
             payer = OPERATORS[a["payer"]]
-            cache.events.append(SettlementRow(
+            updates.events.append(SettlementRow(
                 booking_id=a["bookingId"], seq=a["seq"], event_type=EVENT_TYPES[a["eventType"]],
                 payer=payer, payee="SBB" if payer == "Vertt" else "Vertt", amount_chf=a["amountRappen"] / 100,
                 refers_to_seq=a["refersToSeq"], period=a["period"], reporter=a["reporter"],
@@ -347,12 +368,15 @@ class SettlementReader:
         for log in settled:
             a = log["args"]
             debtor = OPERATORS[a["debtor"]]
-            cache.payments.append(PaymentRow(
+            updates.payments.append(PaymentRow(
                 period=a["period"], debtor=debtor, creditor="SBB" if debtor == "Vertt" else "Vertt",
                 amount_chf=a["amountRappen"] / 100, token_amount=a["tokenAmount"], payer=a["payer"],
                 tx_hash=_hex(log["transactionHash"]), block=log["blockNumber"],
                 settled_at=self.base._block_time(log["blockNumber"]),
             ))
+        cache.events.extend(updates.events)
+        cache.payments.extend(updates.payments)
+        cache.ride_transactions.extend(updates.ride_transactions)
         cache.next_block = latest + 1
         return cache
 
@@ -366,8 +390,9 @@ class SettlementReader:
         for n in numbers:
             net, gross, count, settled, _ = f.getPeriod(n).call()
             start = self.genesis + n * self.period_length
+            pending = f.pendingRides(n).call() if self.booking_platform and count and not settled else 0
             periods.append(PeriodRow(n, self._time(start), self._time(start + self.period_length),
-                                     net / 100, gross / 100, count, settled))
+                                     net / 100, gross / 100, count, settled, pending))
         return SettlementState(
             address=self.contract.address,
             period_length=self.period_length,
@@ -384,4 +409,5 @@ class SettlementReader:
             total_gross_chf=f.totalGrossRappen().call() / 100,
             total_settled_chf=f.totalSettledRappen().call() / 100,
             periods=periods,
+            escrow_balance=self.token.functions.balanceOf(self.contract.address).call() / 10 ** self.token_decimals,
         )

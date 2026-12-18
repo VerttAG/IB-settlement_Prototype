@@ -21,6 +21,7 @@ contract SettlementRegistryTest is Test {
     address owner = address(this);
     address vertt = makeAddr("vertt");
     address sbb = makeAddr("sbb");
+    address bookingPlatform = makeAddr("bookingPlatform");
     address stranger = makeAddr("stranger");
 
     uint64 constant PERIOD = 5 minutes;
@@ -33,7 +34,7 @@ contract SettlementRegistryTest is Test {
     function setUp() public {
         vm.warp(START);
         usdc = new MockUSDC();
-        registry = new SettlementRegistry(address(usdc), PERIOD, vertt, sbb, 500);
+        registry = new SettlementRegistry(address(usdc), PERIOD, vertt, sbb, 500, bookingPlatform);
         usdc.mint(vertt, 1_000e6);
         usdc.mint(sbb, 1_000e6);
     }
@@ -68,7 +69,7 @@ contract SettlementRegistryTest is Test {
 
     function test_Constructor_RejectsSameAccount() public {
         vm.expectRevert(SettlementRegistry.SameAccount.selector);
-        new SettlementRegistry(address(usdc), PERIOD, vertt, vertt, 500);
+        new SettlementRegistry(address(usdc), PERIOD, vertt, vertt, 500, bookingPlatform);
     }
 
     // ------------------------------------------------------------------ recording
@@ -220,35 +221,141 @@ contract SettlementRegistryTest is Test {
 
     // ------------------------------------------------------------------ settlement
 
-    function test_Settle_PaysNetInUsdc() public {
+    function _fund(string memory bookingId, address payer, uint256 amount) internal {
+        vm.startPrank(payer);
+        usdc.approve(address(registry), amount);
+        registry.fundRide(bookingId, 0);
+        vm.stopPrank();
+    }
+
+    function _complete(string memory bookingId) internal {
+        vm.prank(bookingPlatform);
+        registry.confirmJourneyCompletion(bookingId, 0);
+    }
+
+    function test_Completion_ReleasesClosedPeriodOnce() public {
         _recordVerttBooking();
         _recordCancelledSbbBooking();
+        assertEq(registry.tokenAmountOf(0), 25.17e6);
+        _fund("BK-683206", vertt, 25.17e6);
+        assertEq(usdc.balanceOf(address(registry)), 25.17e6);
+        assertEq(usdc.balanceOf(sbb), 1_000e6);
         vm.warp(START + PERIOD);
 
-        uint256 amount = registry.tokenAmountOf(0);
-        assertEq(amount, 25.17e6);
-
-        vm.startPrank(vertt);
-        usdc.approve(address(registry), amount);
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.RidesPending.selector, 0));
         registry.settle(0);
-        vm.stopPrank();
+        vm.prank(sbb);
+        vm.expectRevert(SettlementRegistry.NotBookingPlatform.selector);
+        registry.confirmJourneyCompletion("BK-683206", 0);
+        assertFalse(registry.getPeriod(0).settled);
+        assertEq(usdc.balanceOf(sbb), 1_000e6);
 
+        vm.expectEmit(true, true, false, true, address(registry));
+        emit SettlementRegistry.PeriodSettled(0, SettlementRegistry.Operator.Vertt, 2517, 25.17e6, vertt);
+        _complete("BK-683206");
+        _complete("BK-683206");
+        vm.prank(stranger);
+        vm.expectRevert(SettlementRegistry.NotBookingPlatform.selector);
+        registry.confirmJourneyCompletion("BK-683206", 0);
         assertEq(usdc.balanceOf(vertt), 1_000e6 - 25.17e6);
         assertEq(usdc.balanceOf(sbb), 1_000e6 + 25.17e6);
         assertEq(usdc.balanceOf(address(registry)), 0);
         assertTrue(registry.getPeriod(0).settled);
         assertEq(registry.totalSettledRappen(), 2517);
+        assertEq(registry.eventCount(), 4);
+    }
+
+    function test_Completion_RequiresActualFundingAndCorrectBooking() public {
+        _recordVerttBooking();
+        vm.prank(vertt);
+        usdc.approve(address(registry), 25.17e6);
+        vm.prank(bookingPlatform);
+        vm.expectRevert(SettlementRegistry.RideNotFunded.selector);
+        registry.confirmJourneyCompletion("BK-683206", 0);
+        vm.prank(vertt);
+        registry.fundRide("BK-683206", 0);
+        vm.prank(bookingPlatform);
+        vm.expectRevert(SettlementRegistry.RideNotFunded.selector);
+        registry.confirmJourneyCompletion("different", 0);
+        vm.prank(vertt);
+        vm.expectRevert(SettlementRegistry.RideAlreadyFunded.selector);
+        registry.fundRide("BK-683206", 0);
+        vm.prank(vertt);
+        vm.expectRevert(SettlementRegistry.RideAlreadyFunded.selector);
+        registry.recordEvent("BK-683206", 4, TRANSFER, 100, 0);
+        assertEq(registry.pendingRides(0), 1);
+    }
+
+    function test_Completion_MixedPeriodWaitsForAllAndReturnsMatchedDeposits() public {
+        _recordVerttBooking();
+        vm.prank(sbb);
+        registry.recordEvent("BK-729930", 2, TRANSFER, 1500, 0);
+        _fund("BK-683206", vertt, 25.17e6);
+        _fund("BK-729930", sbb, 15e6);
+        _complete("BK-729930");
+        _complete("BK-729930");
+        assertEq(registry.pendingRides(0), 1);
+        vm.warp(START + PERIOD);
+        vm.prank(vertt);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.RidesPending.selector, 0));
+        registry.settle(0);
+        assertEq(usdc.balanceOf(address(registry)), 40.17e6);
+        _complete("BK-683206");
+        assertEq(usdc.balanceOf(vertt), 1_000e6 - 10.17e6);
+        assertEq(usdc.balanceOf(sbb), 1_000e6 + 10.17e6);
+        assertEq(registry.totalSettledRappen(), 1017);
+        assertEq(usdc.balanceOf(address(registry)), 0);
+    }
+
+    function test_Completion_BatchedEventsAndZeroNetStillRequireBothRides() public {
+        SettlementRegistry.EventInput[] memory events = new SettlementRegistry.EventInput[](2);
+        events[0] = SettlementRegistry.EventInput(2, TRANSFER, 2650, 0);
+        events[1] = SettlementRegistry.EventInput(3, COMMISSION, 133, 2);
+        vm.prank(vertt);
+        registry.recordBooking("BK-683206", events);
+        vm.prank(sbb);
+        registry.recordEvent("opposite", 2, TRANSFER, 2517, 0);
+        assertEq(registry.tokenAmountOf(0), 0);
+        _fund("BK-683206", vertt, 25.17e6);
+        _complete("BK-683206");
+        vm.warp(START + PERIOD);
+        vm.prank(sbb);
+        vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.RidesPending.selector, 0));
+        registry.settle(0);
+        _fund("opposite", sbb, 25.17e6);
+        _complete("opposite");
+        assertTrue(registry.getPeriod(0).settled);
+        assertEq(usdc.balanceOf(address(registry)), 0);
+        assertEq(usdc.balanceOf(vertt), 1_000e6);
+        assertEq(usdc.balanceOf(sbb), 1_000e6);
+    }
+
+    function test_Completion_FailedReleaseCanBeRetried() public {
+        _recordVerttBooking();
+        _fund("BK-683206", vertt, 25.17e6);
+        vm.warp(START + PERIOD);
+        vm.mockCall(address(usdc), abi.encodeCall(usdc.transfer, (sbb, 25.17e6)), abi.encode(false));
+        vm.prank(bookingPlatform);
+        vm.expectRevert(SettlementRegistry.TransferFailed.selector);
+        registry.confirmJourneyCompletion("BK-683206", 0);
+        assertFalse(registry.getRideHold("BK-683206", 0).completed);
+        assertEq(registry.pendingRides(0), 1);
+        assertEq(registry.totalSettledRappen(), 0);
+        vm.clearMockedCalls();
+        _complete("BK-683206");
+        assertEq(usdc.balanceOf(sbb), 1_000e6 + 25.17e6);
     }
 
     function test_Settle_SbbPaysWhenItOwes() public {
         vm.prank(sbb);
         registry.recordEvent("BK-388001", 2, TRANSFER, 1630, 0);
+        _fund("BK-388001", sbb, 16.3e6);
+        _complete("BK-388001");
+        assertEq(usdc.balanceOf(vertt), 1_000e6);
         vm.warp(START + PERIOD);
-
-        vm.startPrank(sbb);
-        usdc.approve(address(registry), 16.3e6);
+        vm.prank(sbb);
         registry.settle(0);
-        vm.stopPrank();
         assertEq(usdc.balanceOf(vertt), 1_000e6 + 16.3e6);
     }
 
@@ -271,18 +378,19 @@ contract SettlementRegistryTest is Test {
 
     function test_Settle_RevertsWithoutApproval() public {
         _recordVerttBooking();
-        vm.warp(START + PERIOD);
         vm.prank(vertt);
         vm.expectRevert(bytes("allowance"));
-        registry.settle(0);
+        registry.fundRide("BK-683206", 0);
+        assertFalse(registry.getRideHold("BK-683206", 0).funded);
         assertFalse(registry.getPeriod(0).settled);
     }
 
     function test_Settle_OnlyOnce() public {
         _recordVerttBooking();
+        _fund("BK-683206", vertt, 25.17e6);
+        _complete("BK-683206");
         vm.warp(START + PERIOD);
         vm.startPrank(vertt);
-        usdc.approve(address(registry), type(uint256).max);
         registry.settle(0);
         vm.expectRevert(abi.encodeWithSelector(SettlementRegistry.PeriodAlreadySettled.selector, 0));
         registry.settle(0);

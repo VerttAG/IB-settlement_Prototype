@@ -5,8 +5,8 @@ Vertt and SBB. Bookings from a sample export (26 bookings) are replayed by a sim
 stands in for the intermodal booking app. For each booking it writes:
 
 - the **B2B settlement events** between Vertt and SBB to the `SettlementRegistry` contract.
-  This contract nets what the operators owe each other per period and has the debtor pay
-  the net amount in a stablecoin (USDC, treated as 1 USDC = 1 CHF in this prototype) and
+  This contract holds each booking's net B2B share until ride completion and period close
+  (USDC, treated as 1 USDC = 1 CHF in this prototype) and
 - the **CO₂ of each completed ride** to the `Co2Registry` smart contract
 
 A Streamlit dashboard shows what is on chain.
@@ -72,6 +72,21 @@ Everything is in memory: after Ctrl+C the local chain is gone, and the next star
 from scratch.
 
 ## Tests
+
+To watch a single booking settle, start a fresh local demo with
+
+```sh
+PERIOD_SECONDS=10 simulator/run_local.sh --limit 1 --completion-delay 20
+```
+
+For BK-683206, Vertt retains the CHF 1.33 commission on CHF 26.50 and deposits
+25.17 mock USDC. During the pause, the Settlement tab shows 25.17 held and zero
+paid, even after the period ends. The simulator records both legs. The intermodal
+booking platform (Anvil account 3) assumes the paid SBB leg succeeded and signs
+the journey confirmation after simulated Vertt completion. The registry pays SBB once. Look for
+`FUNDED`, `COMPLETED` and `SETTLED` in the terminal. Stop the local demo with Ctrl+C.
+
+Run the automated tests with
 
 ```sh
 .venv/bin/python -m unittest              # data model and simulator

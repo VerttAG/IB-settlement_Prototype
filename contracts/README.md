@@ -36,10 +36,20 @@ Shared ledger of what Vertt and SBB owe each other, netted per period and paid i
   automatically when its time is over. Late reversals land in the current period, so closed
   periods never change. Period length is set at deployment: one week in production, 5
   minutes for demos.
-- **Payment:** after a period has ended, the debtor approves the net amount and calls
-  `settle(period)`. The contract moves the stablecoin directly from debtor to creditor with
-  `transferFrom` and marks the period settled in the same transaction. The contract never
-  holds funds.
+- **Funding.** The simulator batches related events with `recordBooking`. Each event retains
+  its original sequence and log. The debtor approves and deposits the booking's net B2B
+  obligation with `fundRide(bookingId, period)`. Funding freezes that booking's entries
+  in the period. A fully reversed booking requires no deposit or confirmation.
+- **Completion.** Only the booking platform configured at deployment can call
+  `confirmJourneyCompletion(bookingId, period)`. For paid bookings the demo assumes
+  SBB legs succeeded and simulates Vertt completion.
+  An unfunded confirmation reverts. Repeated confirmations are harmless.
+- **Payment.** Every nonzero booking balance must be funded and confirmed before
+  the period can pay. The final confirmation settles an already closed period.
+  Otherwise the existing `settle(period)` call releases funds after close. Each operator
+  gets back the offset portion of its deposit and the creditor receives the difference.
+  The contract emits one `PeriodSettled` record for the net amount. Missing confirmations
+  keep that period's deposits locked. The demo has no timeout or post-funding refund.
 - **Currency:** prototype assumption 1 USDC = 1 CHF. In production a CHF stablecoin such as
   Frankencoin (ZCHF) should be used instead, so that no exchange rate is needed.
 - `MockUSDC` (`src/mocks/`) is a 6-decimal ERC-20 for local tests. On Sepolia, use Circle's
@@ -56,7 +66,7 @@ forge test -vv
 
 # local chain
 anvil
-export VERTT_REPORTER=0x... SBB_REPORTER=0x...
+export VERTT_REPORTER=0x... SBB_REPORTER=0x... BOOKING_PLATFORM=0x...
 forge script script/Co2Registry.s.sol:DeployCo2Registry --rpc-url http://127.0.0.1:8545 --private-key <owner key> --broadcast
 # deploys MockUSDC too (1000 USDC to each operator) unless USDC_ADDRESS is set
 PERIOD_SECONDS=300 \

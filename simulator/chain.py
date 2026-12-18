@@ -73,7 +73,9 @@ class _Client:
         Reverts (e.g. a broken contract rule) surface here as web3 ContractCustomError during gas
         estimation, before anything is sent.
         """
-        account = self.accounts[operator]
+        return self._send_signed(self.accounts[operator], call)
+
+    def _send_signed(self, account: LocalAccount, call) -> TxResult:
         tx = call.build_transaction({
             "from": account.address,
             "nonce": self.w3.eth.get_transaction_count(account.address, "pending"),
@@ -123,6 +125,14 @@ class PeriodState:
         return Operator.VERTT if self.net_rappen > 0 else Operator.SBB
 
 
+@dataclass(frozen=True)
+class RideHold:
+    period: int
+    net_rappen: int
+    funded: bool
+    completed: bool
+
+
 class SettlementClient(_Client):
     def __init__(self, rpc_url: str, registry: str, operator_keys: dict[Operator, str], timeout: int = 180):
         super().__init__(rpc_url, registry, load_abi(SETTLEMENT_ABI_PATH), operator_keys, timeout)
@@ -135,10 +145,26 @@ class SettlementClient(_Client):
     def net_of_booking(self, booking_id: str) -> int:
         return self.contract.functions.netOfBooking(booking_id).call()
 
-    def record_event(self, event: EventToRecord) -> TxResult:
-        return self._send(event.seller, self.contract.functions.recordEvent(
-            event.booking_id, event.seq, event.chain_event_type, event.amount_rappen, event.refers_to_seq
-        ))
+    def record_booking(self, events: list[EventToRecord]) -> TxResult:
+        first = events[0]
+        inputs = [(e.seq, e.chain_event_type, e.amount_rappen, e.refers_to_seq) for e in events]
+        if len(events) == 1:
+            return self._send(first.seller, self.contract.functions.recordEvent(first.booking_id, *inputs[0]))
+        return self._send(first.seller, self.contract.functions.recordBooking(first.booking_id, inputs))
+
+    def ride_hold(self, event: EventToRecord) -> RideHold:
+        functions = self.contract.functions
+        period = functions.getEvent(event.booking_id, event.seq).call()[4]
+        return RideHold(period, *functions.getRideHold(event.booking_id, period).call())
+
+    def fund_ride(self, booking_id: str, hold: RideHold) -> TxResult:
+        debtor = Operator.VERTT if hold.net_rappen > 0 else Operator.SBB
+        amount = abs(hold.net_rappen) * self.contract.functions.unitsPerRappen().call()
+        self._send(debtor, self.token.functions.approve(self.contract.address, amount))
+        return self._send(debtor, self.contract.functions.fundRide(booking_id, hold.period))
+
+    def confirm_journey_completion(self, signer: LocalAccount, booking_id: str, period: int) -> TxResult:
+        return self._send_signed(signer, self.contract.functions.confirmJourneyCompletion(booking_id, period))
 
     def current_period(self) -> int:
         return self.contract.functions.currentPeriod().call()
@@ -156,13 +182,6 @@ class SettlementClient(_Client):
     def token_balance(self, operator: Operator) -> int:
         return self.token.functions.balanceOf(self.address_of(operator)).call()
 
-    def settle(self, period: PeriodState) -> tuple[TxResult | None, TxResult]:
-        """Debtor approves exactly the net amount, then pays it via the contract.
-
-        A period with a net of zero is marked settled by Vertt without approval or transfer.
-        """
-        if period.net_rappen == 0:
-            return None, self._send(Operator.VERTT, self.contract.functions.settle(period.number))
-        amount = self.contract.functions.tokenAmountOf(period.number).call()
-        approve = self._send(period.debtor, self.token.functions.approve(self.contract.address, amount))
-        return approve, self._send(period.debtor, self.contract.functions.settle(period.number))
+    def settle(self, period: PeriodState) -> TxResult:
+        caller = period.debtor if period.net_rappen else Operator.VERTT
+        return self._send(caller, self.contract.functions.settle(period.number))

@@ -15,6 +15,7 @@ contract DeploySettlementRegistry is Script {
     function run() external returns (SettlementRegistry registry, address token) {
         address vertt = vm.envAddress("VERTT_REPORTER");
         address sbb = vm.envAddress("SBB_REPORTER");
+        address bookingPlatform = vm.envAddress("BOOKING_PLATFORM");
         token = vm.envOr("USDC_ADDRESS", address(0));
         uint64 period = uint64(vm.envOr("PERIOD_SECONDS", uint256(7 days)));
         uint16 bps = uint16(vm.envOr("COMMISSION_BPS", uint256(500)));
@@ -28,7 +29,7 @@ contract DeploySettlementRegistry is Script {
             token = address(usdc);
             console.log("MockUSDC deployed at", token);
         }
-        registry = new SettlementRegistry(token, period, vertt, sbb, bps);
+        registry = new SettlementRegistry(token, period, vertt, sbb, bps, bookingPlatform);
         vm.stopBroadcast();
 
         console.log("SettlementRegistry deployed at", address(registry));

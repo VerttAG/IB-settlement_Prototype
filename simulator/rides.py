@@ -26,7 +26,7 @@ class RideToRecord:
 
 
 def rides_of(record: BookingRecord) -> list[RideToRecord]:
-    """Rides of one booking, legs in order; none if the booking is not paid (stand-in for 'completed')."""
+    """Paid bookings supply the legs for the simulated completion step."""
     if record.booking.status is not BookingStatus.PAID:
         return []
     return [

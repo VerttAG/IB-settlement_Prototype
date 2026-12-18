@@ -5,18 +5,24 @@ export happens on chain.
 
 1. **Settlement:** its B2B events (transfer, commission, and reversals if it was cancelled)
    go to `SettlementRegistry`, signed by the operator that sold the booking.
-2. **CO₂:** the CO₂ of its rides goes to `Co2Registry`, signed by the operator that ran each
-   ride (Vertt rides by the Vertt key, train legs by the SBB key). Only paid bookings have
-   rides (paid = completed for now): 45 rides from 19 bookings.
-3. **Netting:** after each booking, every netting period that has ended is settled. The
-   operator that owes the net amount approves exactly that amount of the stablecoin and calls
-   `settle`. When the dataset is finished, the simulator waits for the last period to end and
-   settles it too.
+2. **Funding.** The debtor deposits the booking's net amount in the registry.
+   Use `--completion-delay 20` to pause for 20 seconds after funding.
+3. **Simulated completion.** Paid bookings supply 45 legs across 19 bookings.
+   Each operator records its legs in `Co2Registry`. The simulated intermodal booking
+   platform assumes each SBB leg succeeded for paid bookings. Actual boarding is
+   unverified, so the corresponding CO₂ totals also rely on this assumption.
+   Once every leg is recorded, the platform signs one confirmation per funded booking. A failed leg write
+   leaves the hold pending for replay. Cancelled bookings only replay financial events.
+4. **Netting.** The last confirmation settles a closed period. For earlier confirmations
+   the simulator calls `settle` after close, including the final period on a full run.
 
 - Bookings come oldest first. Customer payments and refunds stay off chain.
 - Anything already on chain is skipped, so a restarted simulator continues where it stopped.
 - A failed send is logged and the simulator moves on; it is picked up again on the next start.
 - Without `SETTLEMENT_ADDRESS`, only CO₂ is written.
+- For a manual deployment, set `BOOKING_PLATFORM` to a separate account address when
+  deploying the registry and `BOOKING_PLATFORM_KEY` to its signing key when running the
+  simulator. The local demo supplies both. Older registries require redeployment.
 
 ## Setup (once)
 

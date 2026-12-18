@@ -4,6 +4,8 @@ pragma solidity >=0.8.24 <0.10.0;
 /// @notice The part of the ERC-20 standard this contract uses.
 interface IERC20Minimal {
     function decimals() external view returns (uint8);
+    function balanceOf(address account) external view returns (uint256);
+    function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
 }
 
@@ -14,10 +16,8 @@ interface IERC20Minimal {
 ///         of type b2b_transfer, commission and reversal). Customer payments and refunds
 ///         stay off chain. Amounts are stored in Rappen (CHF * 100).
 ///
-///         Each event is assigned to the period in which it is recorded on chain (block
-///         time). A period closes automatically when its time is over; afterwards the
-///         operator that owes the net amount pays it with `settle`, which moves the
-///         stablecoin directly from debtor to creditor. The contract never holds funds.
+///         Each booking's net obligation in a period is escrowed before completion.
+///         A closed period can pay only after all nonzero obligations are confirmed.
 ///
 ///         Prototype assumption: 1 unit of the stablecoin (testnet USDC) = 1 CHF. A CHF
 ///         stablecoin such as Frankencoin (ZCHF) is the intended choice for production.
@@ -39,6 +39,13 @@ contract SettlementRegistry {
         Reversal // export reversal: undoes an earlier event of the booking (cancellation)
     }
 
+    struct EventInput {
+        uint8 seq;
+        EventType eventType;
+        uint64 amountRappen;
+        uint8 refersToSeq;
+    }
+
     struct SettlementEvent {
         EventType eventType;
         Operator payer;
@@ -57,6 +64,12 @@ contract SettlementRegistry {
         int256 netRappen; // > 0: Vertt owes SBB, < 0: SBB owes Vertt
     }
 
+    struct RideHold {
+        int256 netRappen;
+        bool funded;
+        bool completed;
+    }
+
     struct Period {
         int256 netRappen; // > 0: Vertt owes SBB, < 0: SBB owes Vertt
         uint256 grossRappen; // sum of all event amounts, without netting
@@ -72,6 +85,7 @@ contract SettlementRegistry {
     uint64 public immutable genesis;
     uint64 public immutable periodLength;
 
+    address public immutable bookingPlatform;
     address public owner;
     mapping(Operator => address) public accountOf;
     /// @notice Commission rate in basis points that the other operator pays to `seller`
@@ -81,6 +95,14 @@ contract SettlementRegistry {
     mapping(bytes32 => SettlementEvent) private _events;
     mapping(bytes32 => Booking) private _bookings;
     mapping(uint256 => Period) private _periods;
+
+    // A late adjustment can belong to a different period from its original transfer.
+    mapping(bytes32 => mapping(uint32 => RideHold)) private _holds;
+    mapping(uint32 => uint256) public pendingRides;
+    mapping(uint32 => mapping(Operator => uint256)) private _deposits;
+
+    event RideFunded(string bookingId, uint32 indexed period, address indexed payer, uint256 tokenAmount);
+    event RideCompleted(string bookingId, uint32 indexed period, address indexed reporter);
 
     uint256 public eventCount;
     uint256 public totalGrossRappen;
@@ -104,6 +126,11 @@ contract SettlementRegistry {
     event CommissionSet(Operator indexed seller, uint16 bps);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
+    error NotBookingPlatform();
+    error RideAlreadyFunded();
+    error RideNotFunded();
+    error NoObligation();
+    error RidesPending(uint32 period);
     error NotOwner();
     error NotOperator();
     error ZeroAddress();
@@ -139,9 +166,13 @@ contract SettlementRegistry {
     /// @param vertt         Account of Vertt (reports its bookings, pays and receives).
     /// @param sbb           Account of SBB.
     /// @param verttCommissionBps Commission SBB pays Vertt on train tickets Vertt sells (500 = 5 %).
-    constructor(address token_, uint64 periodLength_, address vertt, address sbb, uint16 verttCommissionBps) {
+    /// @param bookingPlatform_ Intermodal platform authorised to confirm a journey for settlement.
+    constructor(address token_, uint64 periodLength_, address vertt, address sbb, uint16 verttCommissionBps,
+                address bookingPlatform_) {
+        if (bookingPlatform_ == address(0)) revert ZeroAddress();
+        bookingPlatform = bookingPlatform_;
         if (token_ == address(0) || vertt == address(0) || sbb == address(0)) revert ZeroAddress();
-        if (vertt == sbb) revert SameAccount();
+        if (vertt == sbb || bookingPlatform_ == vertt || bookingPlatform_ == sbb) revert SameAccount();
         if (periodLength_ == 0) revert InvalidPeriodLength();
         if (verttCommissionBps > MAX_BPS) revert InvalidBps();
 
@@ -173,7 +204,7 @@ contract SettlementRegistry {
 
     function setOperatorAccount(Operator operator, address account) external onlyOwner {
         if (account == address(0)) revert ZeroAddress();
-        if (account == accountOf[_other(operator)]) revert SameAccount();
+        if (account == accountOf[_other(operator)] || account == bookingPlatform) revert SameAccount();
         accountOf[operator] = account;
         emit OperatorAccountSet(operator, account);
     }
@@ -185,6 +216,14 @@ contract SettlementRegistry {
     }
 
     // ------------------------------------------------------------------ write
+
+    /// @notice Keep all events in a replayed booking, including cancellation pairs, in one period.
+    function recordBooking(string calldata bookingId, EventInput[] calldata events) external {
+        for (uint256 i; i < events.length; ++i) {
+            EventInput calldata item = events[i];
+            recordEvent(bookingId, item.seq, item.eventType, item.amountRappen, item.refersToSeq);
+        }
+    }
 
     /// @notice Record one B2B settlement event of a booking. Called by the operator that
     ///         sold the booking; the first event of a booking fixes its seller.
@@ -200,7 +239,7 @@ contract SettlementRegistry {
         EventType eventType,
         uint64 amountRappen,
         uint8 refersToSeq
-    ) external returns (bytes32 key) {
+    ) public returns (bytes32 key) {
         Operator reporter = _operatorOf(msg.sender);
         if (bytes(bookingId).length == 0) revert EmptyBookingId();
         if (seq == 0) revert InvalidSeq();
@@ -233,40 +272,88 @@ contract SettlementRegistry {
             commissioned: false,
             reporter: msg.sender
         });
-        _book(booking, period, payer, amountRappen);
+        RideHold storage hold = _holds[keccak256(bytes(bookingId))][period];
+        if (hold.funded) revert RideAlreadyFunded();
+        _book(booking, hold, period, payer, amountRappen);
 
         emit SettlementEventRecorded(
             key, bookingId, seq, eventType, payer, amountRappen, refersToSeq, period, msg.sender
         );
     }
 
-    /// @notice Pay the net amount of an ended period. Must be called by the debtor's
-    ///         account after approving this contract for `tokenAmountOf(period)`. The
-    ///         stablecoin goes directly from debtor to creditor. A period with a net of
-    ///         zero can be marked settled by either operator without any transfer.
+    /// @notice Lock this booking's net B2B share, using the validated events as the source of truth.
+    function fundRide(string calldata bookingId, uint32 period) external {
+        RideHold storage hold = _holds[keccak256(bytes(bookingId))][period];
+        if (hold.funded) revert RideAlreadyFunded();
+        int256 net = hold.netRappen;
+        if (net == 0) revert NoObligation();
+        Operator debtor = net > 0 ? Operator.Vertt : Operator.SBB;
+        if (msg.sender != accountOf[debtor]) revert NotDebtor(debtor);
+
+        uint256 amount = uint256(net > 0 ? net : -net) * unitsPerRappen;
+        hold.funded = true;
+        uint256 beforeBalance = token.balanceOf(address(this));
+        if (!token.transferFrom(msg.sender, address(this), amount)) revert TransferFailed();
+        if (token.balanceOf(address(this)) != beforeBalance + amount) revert TransferFailed();
+        _deposits[period][debtor] += amount;
+        emit RideFunded(bookingId, period, msg.sender, amount);
+    }
+
+    function getRideHold(string calldata bookingId, uint32 period) external view returns (RideHold memory) {
+        return _holds[keccak256(bytes(bookingId))][period];
+    }
+
+    /// @notice The platform confirms the journey is eligible for settlement under its completion rules.
+    function confirmJourneyCompletion(string calldata bookingId, uint32 period) external {
+        if (msg.sender != bookingPlatform) revert NotBookingPlatform();
+        RideHold storage hold = _holds[keccak256(bytes(bookingId))][period];
+        if (!hold.funded) revert RideNotFunded();
+        if (hold.completed) return;
+
+        hold.completed = true;
+        emit RideCompleted(bookingId, period, msg.sender);
+        if (--pendingRides[period] == 0 && period < currentPeriod()) {
+            _settle(period);
+        }
+    }
+
     function settle(uint32 period) external {
         if (period >= currentPeriod()) revert PeriodNotEnded(period);
+        _operatorOf(msg.sender);
+        int256 net = _periods[period].netRappen;
+        if (net != 0) {
+            Operator debtor = net > 0 ? Operator.Vertt : Operator.SBB;
+            if (msg.sender != accountOf[debtor]) revert NotDebtor(debtor);
+        }
+        _settle(period);
+    }
+
+    function _settle(uint32 period) private {
         Period storage p = _periods[period];
         if (p.settled) revert PeriodAlreadySettled(period);
+        if (pendingRides[period] != 0) revert RidesPending(period);
 
         Operator debtor = p.netRappen > 0 ? Operator.Vertt : Operator.SBB;
-        uint256 amountRappen = p.netRappen >= 0 ? uint256(p.netRappen) : uint256(-p.netRappen);
-        if (amountRappen == 0) {
-            _operatorOf(msg.sender);
-        } else if (msg.sender != accountOf[debtor]) {
-            revert NotDebtor(debtor);
-        }
-
+        uint256 amountRappen = uint256(p.netRappen >= 0 ? p.netRappen : -p.netRappen);
         p.settled = true;
         p.settledAt = uint64(block.timestamp);
         totalSettledRappen += amountRappen;
 
+        // Return the matched portion to both depositors and pay the difference to the creditor.
+        Operator creditor = _other(debtor);
+        uint256 matched = _deposits[period][creditor];
         uint256 tokenAmount = amountRappen * unitsPerRappen;
-        if (tokenAmount > 0) {
-            bool ok = token.transferFrom(msg.sender, accountOf[_other(debtor)], tokenAmount);
-            if (!ok) revert TransferFailed();
-        }
-        emit PeriodSettled(period, debtor, amountRappen, tokenAmount, msg.sender);
+        assert(_deposits[period][debtor] == matched + tokenAmount);
+        delete _deposits[period][debtor];
+        delete _deposits[period][creditor];
+        _release(debtor, matched);
+        _release(creditor, matched + tokenAmount);
+        address payer = amountRappen == 0 ? msg.sender : accountOf[debtor];
+        emit PeriodSettled(period, debtor, amountRappen, tokenAmount, payer);
+    }
+
+    function _release(Operator recipient, uint256 amount) private {
+        if (amount > 0 && !token.transfer(accountOf[recipient], amount)) revert TransferFailed();
     }
 
     // ------------------------------------------------------------------ read
@@ -288,7 +375,7 @@ contract SettlementRegistry {
         return _periods[period];
     }
 
-    /// @notice Stablecoin amount the debtor of `period` has to pay (and approve).
+    /// @notice Net amount transferred between operators after offsetting deposits.
     function tokenAmountOf(uint32 period) external view returns (uint256) {
         int256 net = _periods[period].netRappen;
         return (net >= 0 ? uint256(net) : uint256(-net)) * unitsPerRappen;
@@ -353,8 +440,14 @@ contract SettlementRegistry {
         return _other(ref.payer);
     }
 
-    function _book(Booking storage booking, uint32 period, Operator payer, uint64 amountRappen) private {
+    function _book(Booking storage booking, RideHold storage hold, uint32 period, Operator payer,
+                   uint64 amountRappen) private {
         int256 delta = payer == Operator.Vertt ? int256(uint256(amountRappen)) : -int256(uint256(amountRappen));
+        // Opposite bookings cannot cancel the completion requirement. A fully reversed
+        // booking has no payment and therefore needs no ride confirmation.
+        if (hold.netRappen == 0) pendingRides[period]++;
+        hold.netRappen += delta;
+        if (hold.netRappen == 0) pendingRides[period]--;
         booking.netRappen += delta;
         Period storage p = _periods[period];
         p.netRappen += delta;

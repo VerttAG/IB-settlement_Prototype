@@ -20,6 +20,24 @@ contract Co2Registry {
         VerttRide
     }
 
+    struct Leg {
+        uint8 seq;
+        LegType legType;
+        uint32 co2Grams;
+    }
+
+    struct Signature {
+        uint8 v;
+        bytes32 r;
+        bytes32 s;
+    }
+
+    struct Journey {
+        uint64 bookedAt;
+        Leg[] legs;
+        Signature[] signatures;
+    }
+
     struct Ride {
         Operator operator;
         LegType legType;
@@ -35,6 +53,8 @@ contract Co2Registry {
     }
 
     address public owner;
+    address public settlementRegistry;
+    mapping(bytes32 => bytes32) private _journeyHashes;
 
     mapping(address => Reporter) public reporters;
     mapping(bytes32 => Ride) private _rides;
@@ -55,6 +75,9 @@ contract Co2Registry {
     event ReporterSet(address indexed account, Operator operator, bool active);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
+    error InvalidJourney();
+    error SettlementOnly();
+    error AlreadyLinked();
     error NotOwner();
     error NotReporter();
     error ZeroAddress();
@@ -89,6 +112,36 @@ contract Co2Registry {
         emit ReporterSet(account, operator, active);
     }
 
+    /// @notice Permanently switch a fresh registry from standalone to settlement-only reporting.
+    function linkSettlement(address registry) external onlyOwner {
+        if (registry.code.length == 0) revert ZeroAddress();
+        if (settlementRegistry != address(0) || rideCount != 0) revert AlreadyLinked();
+        settlementRegistry = registry;
+    }
+
+    /// @notice Each leg's reporter signs the complete ordered journey, including its length.
+    /// The chain and registry address scope signatures to this deployment.
+    function recordJourney(string calldata bookingId, Journey calldata journey) external {
+        if (msg.sender != settlementRegistry) revert SettlementOnly();
+        uint256 count = journey.legs.length;
+        if (count == 0 || count != journey.signatures.length) revert InvalidJourney();
+        bytes32 bookingKey = keccak256(bytes(bookingId));
+        bytes32 manifest = keccak256(abi.encode(block.chainid, address(this), bookingId, journey.bookedAt, journey.legs));
+        // Later settlement adjustments for the same booking must reuse the original journey.
+        if (_journeyHashes[bookingKey] == manifest) return;
+        if (_journeyHashes[bookingKey] != bytes32(0)) revert InvalidJourney();
+
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", manifest));
+        for (uint256 i; i < count; ++i) {
+            Leg calldata leg = journey.legs[i];
+            if (leg.seq != i + 1) revert InvalidLegSeq();
+            Signature calldata sig = journey.signatures[i];
+            address reporter = ecrecover(digest, sig.v, sig.r, sig.s);
+            _recordRide(bookingId, leg.seq, leg.legType, leg.co2Grams, journey.bookedAt, reporter);
+        }
+        _journeyHashes[bookingKey] = manifest;
+    }
+
     // ------------------------------------------------------------------ write
 
     /// @notice Write the CO2 of one ride on chain. Each ride can be recorded once.
@@ -101,7 +154,13 @@ contract Co2Registry {
         external
         returns (bytes32 rideKey)
     {
-        Reporter memory reporter = reporters[msg.sender];
+        if (settlementRegistry != address(0)) revert SettlementOnly();
+        return _recordRide(bookingId, legSeq, legType, co2Grams, bookedAt, msg.sender);
+    }
+
+    function _recordRide(string calldata bookingId, uint8 legSeq, LegType legType, uint32 co2Grams,
+                         uint64 bookedAt, address account) private returns (bytes32 rideKey) {
+        Reporter memory reporter = reporters[account];
         if (!reporter.active) revert NotReporter();
         if (bytes(bookingId).length == 0) revert EmptyBookingId();
         if (legSeq == 0) revert InvalidLegSeq();
@@ -116,13 +175,13 @@ contract Co2Registry {
             co2Grams: co2Grams,
             bookedAt: bookedAt,
             recordedAt: uint64(block.timestamp),
-            reporter: msg.sender
+            reporter: account
         });
         bookingCo2Grams[keccak256(bytes(bookingId))] += co2Grams;
         operatorCo2Grams[reporter.operator] += co2Grams;
         rideCount++;
 
-        emit RideRecorded(rideKey, bookingId, legSeq, reporter.operator, legType, co2Grams, bookedAt, msg.sender);
+        emit RideRecorded(rideKey, bookingId, legSeq, reporter.operator, legType, co2Grams, bookedAt, account);
     }
 
     // ------------------------------------------------------------------ read

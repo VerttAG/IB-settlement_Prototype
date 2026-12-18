@@ -11,6 +11,17 @@ stands in for the intermodal booking app. For each booking it writes:
 
 A Streamlit dashboard shows what is on chain.
 
+The **Settlement** tab automatically compares each recorded booking with the booking
+export. It calculates each operator's share from the fare after refunds and the
+on-chain transfers, commissions and reversals. A warning shows the booking ID,
+expected and calculated shares, and differences in CHF. Bookings with no on-chain
+events are excluded during replay. The dashboard also checks each reported period
+payment against that period's net obligations, including payment direction and token
+amount. These checks read contract events and do not independently verify wallet transfers.
+
+The local demo uses the same export for both processes, including when launched with
+`--data`. For a separately started dashboard, set `DATA_FILE` to the original booking export.
+
 ## Repository structure
 
 | Folder | Content |
@@ -42,6 +53,19 @@ cd ..
 ```
 
 ## Start the local demo
+
+To show a split discrepancy in the **Settlement** tab, run this separate one-booking demo.
+
+```sh
+simulator/run_local.sh --data data/demo-split-mismatch.json
+```
+
+SBB sells booking `DEMO-SPLIT-001` for CHF 100. The booking summary allocates CHF 70
+to Vertt and CHF 30 to SBB, but the simulated transfer gives Vertt only CHF 60.
+Once the event appears, the warning below the summary cards shows CHF −10 for Vertt
+and CHF +10 for SBB. The warning does not block payment. Stop the demo with Ctrl+C.
+
+For the original 26 bookings, run the default demo.
 
 ```sh
 simulator/run_local.sh
@@ -81,9 +105,11 @@ PERIOD_SECONDS=10 simulator/run_local.sh --limit 1 --completion-delay 20
 
 For BK-683206, Vertt retains the CHF 1.33 commission on CHF 26.50 and deposits
 25.17 mock USDC. During the pause, the Settlement tab shows 25.17 held and zero
-paid, even after the period ends. The simulator records both legs. The intermodal
-booking platform (Anvil account 3) assumes the paid SBB leg succeeded and signs
-the journey confirmation after simulated Vertt completion. The registry pays SBB once. Look for
+paid, even after the period ends. The intermodal booking platform (Anvil account 3)
+assumes the paid SBB leg succeeded and submits both operators' signed emissions with
+the journey confirmation after simulated Vertt completion. Both legs and the confirmation
+share one transaction hash. If any leg fails validation the whole transaction reverts.
+The registry pays SBB once. Look for
 `FUNDED`, `COMPLETED` and `SETTLED` in the terminal. Stop the local demo with Ctrl+C.
 
 Run the automated tests with

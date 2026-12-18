@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity >=0.8.24 <0.10.0;
 
+import {Co2Registry} from "./Co2Registry.sol";
+
 /// @notice The part of the ERC-20 standard this contract uses.
 interface IERC20Minimal {
     function decimals() external view returns (uint8);
@@ -86,6 +88,10 @@ contract SettlementRegistry {
     uint64 public immutable periodLength;
 
     address public immutable bookingPlatform;
+    Co2Registry public immutable co2Registry;
+    mapping(bytes32 => bool) private _unbilledCompleted;
+    event UnbilledJourneyCompleted(string bookingId, address indexed reporter);
+    error HasSettlementEvents();
     address public owner;
     mapping(Operator => address) public accountOf;
     /// @notice Commission rate in basis points that the other operator pays to `seller`
@@ -167,8 +173,11 @@ contract SettlementRegistry {
     /// @param sbb           Account of SBB.
     /// @param verttCommissionBps Commission SBB pays Vertt on train tickets Vertt sells (500 = 5 %).
     /// @param bookingPlatform_ Intermodal platform authorised to confirm a journey for settlement.
+    /// @param co2Registry_ Registry that records the signed legs during confirmation.
     constructor(address token_, uint64 periodLength_, address vertt, address sbb, uint16 verttCommissionBps,
-                address bookingPlatform_) {
+                address bookingPlatform_, Co2Registry co2Registry_) {
+        if (address(co2Registry_).code.length == 0) revert ZeroAddress();
+        co2Registry = co2Registry_;
         if (bookingPlatform_ == address(0)) revert ZeroAddress();
         bookingPlatform = bookingPlatform_;
         if (token_ == address(0) || vertt == address(0) || sbb == address(0)) revert ZeroAddress();
@@ -304,17 +313,31 @@ contract SettlementRegistry {
     }
 
     /// @notice The platform confirms the journey is eligible for settlement under its completion rules.
-    function confirmJourneyCompletion(string calldata bookingId, uint32 period) external {
+    function confirmJourneyCompletion(string calldata bookingId, uint32 period, Co2Registry.Journey calldata journey)
+        external
+    {
         if (msg.sender != bookingPlatform) revert NotBookingPlatform();
         RideHold storage hold = _holds[keccak256(bytes(bookingId))][period];
         if (!hold.funded) revert RideNotFunded();
         if (hold.completed) return;
 
+        co2Registry.recordJourney(bookingId, journey);
         hold.completed = true;
         emit RideCompleted(bookingId, period, msg.sender);
         if (--pendingRides[period] == 0 && period < currentPeriod()) {
             _settle(period);
         }
+    }
+
+    /// @notice A paid journey with no B2B events can record emissions without authorising a payout.
+    function confirmUnbilledJourney(string calldata bookingId, Co2Registry.Journey calldata journey) external {
+        if (msg.sender != bookingPlatform) revert NotBookingPlatform();
+        bytes32 key = keccak256(bytes(bookingId));
+        if (_bookings[key].known) revert HasSettlementEvents();
+        if (_unbilledCompleted[key]) return;
+        co2Registry.recordJourney(bookingId, journey);
+        _unbilledCompleted[key] = true;
+        emit UnbilledJourneyCompleted(bookingId, msg.sender);
     }
 
     function settle(uint32 period) external {

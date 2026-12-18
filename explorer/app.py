@@ -19,7 +19,9 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from explorer.chain_reader import Co2RegistryReader, EventCache, SettlementCache, SettlementReader  # noqa: E402
-from simulator.__main__ import load_dotenv  # noqa: E402
+from explorer.reconciliation import check_bookings, payment_mismatches  # noqa: E402
+from model import load_bookings  # noqa: E402
+from simulator.__main__ import DEFAULT_DATA, load_dotenv  # noqa: E402
 
 TZ = ZoneInfo("Europe/Zurich")
 OPERATOR_COLORS = {"Vertt": "#257de0", "SBB": "#f47230"}
@@ -113,8 +115,9 @@ def transactions(
     ride_transactions: list[dict] | None = None,
 ) -> pd.DataFrame:
     """Transactions for the current registry, one row each, oldest first."""
-    rows = [{"tx_hash": r.tx_hash, "block": r.block, "sender": r.reporter, "contract": "Co2Registry",
-             "method": "recordRide", "what": f"{r.booking_id} leg {r.leg_seq} ({r.operator}, {r.co2_kg:.3f} kg CO₂)"}
+    rows = [{"tx_hash": r.tx_hash, "block": r.block, "sender": r.platform or r.reporter,
+             "contract": "SettlementRegistry" if r.platform else "Co2Registry",
+             "method": r.method, "what": f"{r.booking_id} leg {r.leg_seq} ({r.operator}, {r.co2_kg:.3f} kg CO₂)"}
             for r in rides.itertuples()] if rides is not None else []
     rows += [{"tx_hash": e.tx_hash, "block": e.block, "sender": e.reporter, "contract": "SettlementRegistry",
               "method": "recordEvent",
@@ -268,7 +271,46 @@ def direction(net: float) -> str:
     return "Vertt → SBB" if net > 0 else "SBB → Vertt" if net < 0 else "Nothing owed"
 
 
-def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: str | None) -> None:
+def reconciliation_view(cache: SettlementCache, decimals: int, symbol: str) -> None:
+    for payment, net in payment_mismatches(cache.events, cache.payments, decimals):
+        st.error(
+            f"Period {payment.period} payment mismatch. Settlement events imply "
+            f"{direction(net)} {chf(abs(net) / 100)}. The contract reported "
+            f"{payment.debtor} → {payment.creditor} {chf(payment.amount_rappen / 100)} "
+            f"({payment.token_amount / 10**decimals:,.2f} {symbol})."
+        )
+
+    if not cache.events:
+        return
+    path = Path(os.environ.get("DATA_FILE", DEFAULT_DATA))
+    try:
+        checks = check_bookings(load_bookings(path), cache.events, {p.period for p in cache.payments})
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
+        st.warning(f"Booking checks unavailable. Check the booking export ({path.name}) and DATA_FILE.")
+        return
+
+    issues = [c for c in checks if c.status not in ("Matched", "Pending")]
+    pending = sum(c.status == "Pending" for c in checks)
+    matched = len(checks) - pending - len(issues)
+    if issues:
+        st.warning(f"Settlement discrepancies found in {len(issues)} of {len(checks)} recorded bookings.")
+        rows = []
+        for check in issues:
+            for i, operator in enumerate(("Vertt", "SBB")):
+                row = {"Booking": check.booking_id, "Issue": check.status, "Operator": operator}
+                if check.expected is not None and check.recorded is not None:
+                    expected, recorded = check.expected[i], check.recorded[i]
+                    row.update({"Expected": chf(expected / 100), "Calculated": chf(recorded / 100),
+                                "Difference": f"CHF {(recorded - expected) / 100:+,.2f}"})
+                rows.append(row)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.caption("Calculated shares use the exported fare after refunds and on-chain settlement events. "
+                   "Payments are made per period.")
+    st.caption(f"Booking checks against {path.name} · {matched} matched · {pending} awaiting more events")
+
+
+def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: str | None,
+                    cache: SettlementCache) -> None:
     gross_settled = sum(p.gross_chf for p in s.periods if p.settled)
     gross, paid, held = st.columns(3)
     with gross:
@@ -282,6 +324,7 @@ def settlement_view(s, events: pd.DataFrame, payments: pd.DataFrame, explorer: s
     with held:
         metric_card("Held for settlement", f"{s.escrow_balance:,.2f} {s.token_symbol}", "Registry token balance")
 
+    reconciliation_view(cache, s.token_decimals, s.token_symbol)
     if events.empty:
         st.info("No settlement events on chain yet.")
         return
@@ -509,9 +552,10 @@ def settlement_dashboard(reader: Co2RegistryReader) -> None:
     payments = pd.DataFrame([p.__dict__ for p in cache.payments])
     for df, col in ((events, "recorded_at"), (payments, "settled_at")):
         if not df.empty:
+            df["amount_chf"] = df.pop("amount_rappen") / 100
             df[col] = pd.to_datetime(df[col]).dt.tz_convert(TZ)
 
-    settlement_view(state, events, payments, explorer)
+    settlement_view(state, events, payments, explorer, cache)
     if not events.empty:
         with st.expander("Settlement events"):
             settlement_events_view(events, explorer)

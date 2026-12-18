@@ -32,6 +32,7 @@ deploy() {  # deploy <script file:contract> <name printed in "<name> deployed at
     | sed -n "s/.*$2 deployed at \(0x[0-9a-fA-F]*\).*/\1/p"
 }
 REGISTRY=$(deploy Co2Registry.s.sol:DeployCo2Registry Co2Registry)
+export REGISTRY_ADDRESS=$REGISTRY
 # MockUSDC (1000 USDC minted to each operator) + settlement with 5-minute netting periods
 SETTLEMENT=$(PERIOD_SECONDS=${PERIOD_SECONDS:-300} deploy SettlementRegistry.s.sol:DeploySettlementRegistry SettlementRegistry)
 rm -rf broadcast/*/31337
@@ -40,6 +41,14 @@ echo "SettlementRegistry deployed at $SETTLEMENT (period ${PERIOD_SECONDS:-300}s
 
 cd "$ROOT"
 export RPC_URL=$RPC REGISTRY_ADDRESS=$REGISTRY SETTLEMENT_ADDRESS=$SETTLEMENT DEPLOY_BLOCK=0
+
+# Keep the explorer's booking reference in sync with simulator CLI overrides.
+previous=""
+for arg in "$@"; do
+  if [[ "$previous" == --data ]]; then export DATA_FILE="$arg"; fi
+  if [[ "$arg" == --data=* ]]; then export DATA_FILE="${arg#--data=}"; fi
+  previous="$arg"
+done
 
 if [[ "${NO_EXPLORER:-0}" != 1 ]]; then
   .venv/bin/streamlit run explorer/app.py --server.port $EXPLORER_PORT --server.headless true \

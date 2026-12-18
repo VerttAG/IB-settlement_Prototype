@@ -6,7 +6,9 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from eth_abi import encode
 from eth_account import Account
+from eth_account.messages import encode_defunct
 from eth_account.signers.local import LocalAccount
 from web3 import Web3
 
@@ -106,6 +108,23 @@ class Co2RegistryClient(_Client):
     def co2_of_booking(self, booking_id: str) -> int:
         return self.contract.functions.co2OfBooking(booking_id).call()
 
+    def sign_journey(self, booking_id: str, rides: list[RideToRecord]) -> tuple:
+        """Bind each operator signature to the full ordered set of legs on this deployment."""
+        booked_at = rides[0].booked_at
+        if any(r.booking_id != booking_id or r.booked_at != booked_at for r in rides):
+            raise ValueError("Journey legs must share the booking ID and timestamp")
+        legs = [(r.leg_seq, CHAIN_LEG_TYPE[r.leg_type], r.co2_grams) for r in rides]
+        manifest = encode(
+            ["uint256", "address", "string", "uint64", "(uint8,uint8,uint32)[]"],
+            [self.w3.eth.chain_id, self.contract.address, booking_id, booked_at, legs],
+        )
+        message = encode_defunct(primitive=Web3.keccak(manifest))
+        signatures = []
+        for ride in rides:
+            signed = self.accounts[ride.operator].sign_message(message)
+            signatures.append((signed.v, signed.r.to_bytes(32, "big"), signed.s.to_bytes(32, "big")))
+        return booked_at, legs, signatures
+
     def record_ride(self, ride: RideToRecord) -> TxResult:
         return self._send(ride.operator, self.contract.functions.recordRide(
             ride.booking_id, ride.leg_seq, CHAIN_LEG_TYPE[ride.leg_type], ride.co2_grams, ride.booked_at
@@ -163,8 +182,14 @@ class SettlementClient(_Client):
         self._send(debtor, self.token.functions.approve(self.contract.address, amount))
         return self._send(debtor, self.contract.functions.fundRide(booking_id, hold.period))
 
-    def confirm_journey_completion(self, signer: LocalAccount, booking_id: str, period: int) -> TxResult:
-        return self._send_signed(signer, self.contract.functions.confirmJourneyCompletion(booking_id, period))
+    def confirm_journey_completion(self, signer: LocalAccount, booking_id: str, period: int | None,
+                                   journey: tuple) -> TxResult:
+        functions = self.contract.functions
+        if period is None:
+            call = functions.confirmUnbilledJourney(booking_id, journey)
+        else:
+            call = functions.confirmJourneyCompletion(booking_id, period, journey)
+        return self._send_signed(signer, call)
 
     def current_period(self) -> int:
         return self.contract.functions.currentPeriod().call()

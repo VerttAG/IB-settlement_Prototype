@@ -60,6 +60,8 @@ class RideEvent:
     tx_hash: str
     block: int
     recorded_at: datetime
+    platform: str | None = None
+    method: str = "recordRide"
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,14 @@ class Co2RegistryReader:
         self._block_times: dict[int, datetime] = {}
         # contracts whose calls and events the explorer view decodes, by address
         self.known: dict[str, tuple[str, object]] = {address: ("Co2Registry", self.contract)}
+        try:
+            linked = self.contract.functions.settlementRegistry().call()
+        except (BadFunctionCallOutput, ContractLogicError):
+            linked = None  # standalone deployment from before registry linking
+        self.settlement = None
+        if linked and int(linked, 16):
+            self.settlement = self.w3.eth.contract(address=linked, abi=load_abi(SETTLEMENT_ABI_PATH))
+            self.add_known("SettlementRegistry", self.settlement)
 
     def add_known(self, name: str, contract) -> None:
         self.known[contract.address] = (name, contract)
@@ -128,7 +138,17 @@ class Co2RegistryReader:
         start = max(cache.next_block, from_block)
         ev = self.contract.events
         rides, reporters = _logs_chunked([ev.RideRecorded, ev.ReporterSet], start, latest, self.chunk_size)
-        cache.rides.extend(self._ride(log) for log in rides)
+        confirmations = {}
+        if self.settlement and rides:
+            events = self.settlement.events
+            funded, unbilled = _logs_chunked(
+                [events.RideCompleted, events.UnbilledJourneyCompleted], start, latest, self.chunk_size
+            )
+            for logs, method in ((funded, "confirmJourneyCompletion"), (unbilled, "confirmUnbilledJourney")):
+                for log in logs:
+                    confirmations[log["transactionHash"]] = (log["args"]["reporter"], method)
+        new_rides = [self._ride(log, *confirmations.get(log["transactionHash"], ())) for log in rides]
+        cache.rides.extend(new_rides)
         for log in reporters:
             a = log["args"]
             cache.reporters[a["account"]] = (OPERATORS[a["operator"]], a["active"])
@@ -212,7 +232,7 @@ class Co2RegistryReader:
             "logs": logs,
         }
 
-    def _ride(self, log) -> RideEvent:
+    def _ride(self, log, platform: str | None = None, method: str = "recordRide") -> RideEvent:
         a = log["args"]
         return RideEvent(
             booking_id=a["bookingId"],
@@ -223,6 +243,8 @@ class Co2RegistryReader:
             booked_at=datetime.fromtimestamp(a["bookedAt"], timezone.utc),
             reporter=a["reporter"],
             ride_key="0x" + a["rideKey"].hex().removeprefix("0x"),
+            platform=platform,
+            method=method,
             tx_hash="0x" + log["transactionHash"].hex().removeprefix("0x"),
             block=log["blockNumber"],
             recorded_at=self._block_time(log["blockNumber"]),
@@ -245,7 +267,7 @@ class SettlementRow:
     event_type: str
     payer: str
     payee: str
-    amount_chf: float
+    amount_rappen: int
     refers_to_seq: int
     period: int
     reporter: str
@@ -259,7 +281,7 @@ class PaymentRow:
     period: int
     debtor: str
     creditor: str
-    amount_chf: float
+    amount_rappen: int
     token_amount: int
     payer: str
     tx_hash: str
@@ -360,7 +382,7 @@ class SettlementReader:
             payer = OPERATORS[a["payer"]]
             updates.events.append(SettlementRow(
                 booking_id=a["bookingId"], seq=a["seq"], event_type=EVENT_TYPES[a["eventType"]],
-                payer=payer, payee="SBB" if payer == "Vertt" else "Vertt", amount_chf=a["amountRappen"] / 100,
+                payer=payer, payee="SBB" if payer == "Vertt" else "Vertt", amount_rappen=a["amountRappen"],
                 refers_to_seq=a["refersToSeq"], period=a["period"], reporter=a["reporter"],
                 tx_hash=_hex(log["transactionHash"]), block=log["blockNumber"],
                 recorded_at=self.base._block_time(log["blockNumber"]),
@@ -370,7 +392,7 @@ class SettlementReader:
             debtor = OPERATORS[a["debtor"]]
             updates.payments.append(PaymentRow(
                 period=a["period"], debtor=debtor, creditor="SBB" if debtor == "Vertt" else "Vertt",
-                amount_chf=a["amountRappen"] / 100, token_amount=a["tokenAmount"], payer=a["payer"],
+                amount_rappen=a["amountRappen"], token_amount=a["tokenAmount"], payer=a["payer"],
                 tx_hash=_hex(log["transactionHash"]), block=log["blockNumber"],
                 settled_at=self.base._block_time(log["blockNumber"]),
             ))

@@ -13,6 +13,11 @@ Writes the CO₂ of single rides (booking legs) from the Vertt × SBB export on 
 - The owner registers one reporter address per operator. Vertt reporters may only write
   `VerttRide` legs, SBB reporters only `Train` legs.
 - Totals per booking (`co2OfBooking`) and per operator (`operatorCo2Grams`) are kept on chain.
+- The settlement deployment links a fresh CO₂ registry once. Linking disables standalone
+  `recordRide` calls. The settlement contract alone can call `recordJourney`.
+  For each leg, the active reporter signs the hash of the chain ID, registry address,
+  booking ID, booking timestamp and full ordered leg list using Ethereum signed messages.
+  The registry checks the signatures and operator permissions before committing the journey.
 
 ## SettlementRegistry
 
@@ -41,9 +46,13 @@ Shared ledger of what Vertt and SBB owe each other, netted per period and paid i
   obligation with `fundRide(bookingId, period)`. Funding freezes that booking's entries
   in the period. A fully reversed booking requires no deposit or confirmation.
 - **Completion.** Only the booking platform configured at deployment can call
-  `confirmJourneyCompletion(bookingId, period)`. For paid bookings the demo assumes
+  `confirmJourneyCompletion(bookingId, period, journey)`. For paid bookings the demo assumes
   SBB legs succeeded and simulates Vertt completion.
-  An unfunded confirmation reverts. Repeated confirmations are harmless.
+  An unfunded confirmation reverts. Repeated confirmations are harmless. All
+  `RideRecorded` events and `RideCompleted` share a transaction. A failed payment
+  during that call also rolls back the emissions. A later period payout is separate.
+  The platform uses `confirmUnbilledJourney` for paid trips without financial events.
+  This entry point rejects bookings with settlement events and cannot release funds.
 - **Payment.** Every nonzero booking balance must be funded and confirmed before
   the period can pay. The final confirmation settles an already closed period.
   Otherwise the existing `settle(period)` call releases funds after close. Each operator
@@ -68,16 +77,14 @@ forge test -vv
 anvil
 export VERTT_REPORTER=0x... SBB_REPORTER=0x... BOOKING_PLATFORM=0x...
 forge script script/Co2Registry.s.sol:DeployCo2Registry --rpc-url http://127.0.0.1:8545 --private-key <owner key> --broadcast
+export REGISTRY_ADDRESS=0x...  # fresh Co2Registry address printed above
 # deploys MockUSDC too (1000 USDC to each operator) unless USDC_ADDRESS is set
 PERIOD_SECONDS=300 \
   forge script script/SettlementRegistry.s.sol:DeploySettlementRegistry --rpc-url http://127.0.0.1:8545 --private-key <owner key> --broadcast
 
-# record one ride (BK-683206, leg 1, Vertt ride, 1.150 kg), signed with the Vertt reporter key
-REGISTRY=0x... BOOKING_ID=BK-683206 LEG_SEQ=1 LEG_TYPE=1 CO2_GRAMS=1150 BOOKED_AT=1793019711 \
-  forge script script/Co2Registry.s.sol:RecordRide --rpc-url http://127.0.0.1:8545 --private-key <vertt key> --broadcast
-
-cast call $REGISTRY "getRide(string,uint8)((uint8,uint8,uint32,uint64,uint64,address))" BK-683206 1
-cast call $SETTLEMENT "netOfBooking(string)(int256)" BK-683206   # 2517 = Vertt owes SBB CHF 25.17
+# After running the simulator against the two linked registries:
+cast call $REGISTRY_ADDRESS "getRide(string,uint8)((uint8,uint8,uint32,uint64,uint64,address))" BK-683206 1
+cast call $SETTLEMENT_ADDRESS "netOfBooking(string)(int256)" BK-683206   # 2517 = Vertt owes SBB CHF 25.17
 ```
 
 `LEG_TYPE`: 0 = Train, 1 = VerttRide. Settlement `EventType`: 0 = Transfer, 1 = Commission,

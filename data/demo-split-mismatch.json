@@ -1,0 +1,73 @@
+[
+  {
+    "schema_version": "2",
+    "summary": {
+      "co2_kg": {
+        "vertt": 0.827,
+        "sbb": 0.421,
+        "total": 1.248
+      },
+      "settlement": {
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 70
+      }
+    },
+    "booking": {
+      "booking_id": "DEMO-SPLIT-001",
+      "system": "sbb",
+      "status": "paid",
+      "customer": "Demo passenger",
+      "login_method": "apple",
+      "travelcard": "half",
+      "promo_percent": 0,
+      "promo_chf": 0,
+      "payment_method": "twint",
+      "booked_at": "2026-10-26T14:05:11+01:00",
+      "total_chf": 100
+    },
+    "legs": [
+      {
+        "operator": "Vertt",
+        "type": "vertt_ride",
+        "amount_before_promo_chf": 70,
+        "amount_chf": 70,
+        "co2_kg": 0.827,
+        "seq": 1
+      },
+      {
+        "operator": "SBB",
+        "type": "train",
+        "amount_chf": 30,
+        "co2_kg": 0.421,
+        "seq": 2
+      }
+    ],
+    "settlement_events": [
+      {
+        "event_id": "DEMO-SPLIT-001-ev1",
+        "booking_id": "DEMO-SPLIT-001",
+        "seq": 1,
+        "timestamp": "2026-10-26T14:05:11+01:00",
+        "event_type": "b2c_payment",
+        "payer": "customer",
+        "payee": "SBB",
+        "amount_chf": 100,
+        "reason": "Customer pays the seller for the whole journey",
+        "refers_to_event": null
+      },
+      {
+        "event_id": "DEMO-SPLIT-001-ev2",
+        "booking_id": "DEMO-SPLIT-001",
+        "seq": 2,
+        "timestamp": "2026-10-26T14:05:11+01:00",
+        "event_type": "b2b_transfer",
+        "payer": "SBB",
+        "payee": "Vertt",
+        "amount_chf": 60,
+        "reason": "Demo error: SBB reports CHF 60 for the CHF 70 Vertt leg",
+        "refers_to_event": null
+      }
+    ]
+  }
+]

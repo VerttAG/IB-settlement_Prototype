@@ -76,18 +76,37 @@ class TestSettlementStream(unittest.TestCase):
             RideHold(0, 2517, True, False),
             RideHold(0, 2517, True, True),
         ]
-        co2.is_recorded.side_effect = [False, False, True, False, True, True]
-        co2.record_ride.side_effect = [Mock(), RuntimeError("leg failed"), Mock()]
-        with self.assertRaisesRegex(RuntimeError, "leg failed"):
+        settlement.confirm_journey_completion.side_effect = [RuntimeError("confirmation failed"), Mock()]
+        with self.assertRaisesRegex(RuntimeError, "confirmation failed"):
             replay_booking(step, co2, settlement, signer, 0, Event())
         settlement.fund_ride.assert_called_once()
-        settlement.confirm_journey_completion.assert_not_called()
+        co2.sign_journey.assert_called_once_with(step.booking_id, step.rides)
 
         replay_booking(step, co2, settlement, signer, 0, Event())
         replay_booking(step, co2, settlement, signer, 0, Event())
         settlement.record_booking.assert_called_once_with(step.events)
         settlement.fund_ride.assert_called_once()
-        settlement.confirm_journey_completion.assert_called_once_with(signer, step.booking_id, 0)
+        co2.record_ride.assert_not_called()
+        self.assertEqual(settlement.confirm_journey_completion.call_count, 2)
+        settlement.confirm_journey_completion.assert_called_with(signer, step.booking_id, 0, co2.sign_journey.return_value)
+
+    def test_paid_journey_without_settlement_uses_platform_confirmation(self):
+        step = next(s for s in steps_from_records(self.records) if s.rides and not s.events)
+        settlement, co2, signer = Mock(), Mock(), object()
+        replay_booking(step, co2, settlement, signer, 0, Event())
+        settlement.fund_ride.assert_not_called()
+        co2.record_ride.assert_not_called()
+        settlement.confirm_journey_completion.assert_called_once_with(
+            signer, step.booking_id, None, co2.sign_journey.return_value
+        )
+
+    def test_standalone_registry_keeps_direct_reporting(self):
+        step = steps_from_records(self.records)[0]
+        co2 = Mock()
+        co2.is_recorded.return_value = False
+        replay_booking(step, co2, None, None, 0, Event())
+        self.assertEqual(co2.record_ride.call_count, len(step.rides))
+        co2.sign_journey.assert_not_called()
 
     def test_cancelled_booking_records_reversals_without_funding(self):
         step = next(s for s in steps_from_records(self.records) if s.events and not s.rides)

@@ -1,8 +1,8 @@
 """Booking simulator: replays one booking from the dataset on chain every interval.
 
 Each booking's B2B events are recorded together. For paid journeys, the debtor
-escrows the net share before the simulator records the legs and submits a
-separate signed completion. Closed periods release only confirmed funds.
+escrows the net share before the platform confirms completion and records
+all signed legs in one transaction. Closed periods release only confirmed funds.
 
     python -m simulator                 # one booking every 60 s
     python -m simulator --interval 5    # faster, for demos
@@ -146,20 +146,28 @@ def replay_booking(step: BookingStep, co2, settlement, signer, delay: float, sto
             tx = settlement.fund_ride(step.booking_id, hold)
             log.info("  FUNDED %s %s -> tx %s", step.booking_id, chf(abs(hold.net_rappen)), tx.tx_hash)
 
-    pending = hold is not None and hold.net_rappen != 0 and not hold.completed
-    if pending and stop.wait(delay):
+    if not step.rides:
         return
-    for ride in step.rides:
-        if not co2.is_recorded(ride):
-            tx = co2.record_ride(ride)
-            log.info("  %s -> tx %s", ride.label, tx.tx_hash)
-    if pending and not stop.is_set():
-        if any(ride.operator is Operator.SBB for ride in step.rides):
-            log.info("  Booking platform assumes successful SBB travel for %s (boarding unverified)", step.booking_id)
-        tx = settlement.confirm_journey_completion(signer, step.booking_id, hold.period)
-        log.info("  COMPLETED %s period %d -> tx %s", step.booking_id, hold.period, tx.tx_hash)
-        if settlement.period(hold.period).settled:
-            log.info("  SETTLED period %d on completion", hold.period)
+    if settlement is None:
+        # A standalone CO2 deployment has no settlement or platform account.
+        for ride in step.rides:
+            if not co2.is_recorded(ride):
+                tx = co2.record_ride(ride)
+                log.info("  %s -> tx %s", ride.label, tx.tx_hash)
+        return
+
+    if hold and hold.completed:
+        return
+    if stop.wait(delay):
+        return
+    if any(ride.operator is Operator.SBB for ride in step.rides):
+        log.info("  Booking platform assumes successful SBB travel for %s (boarding unverified)", step.booking_id)
+    journey = co2.sign_journey(step.booking_id, step.rides)
+    period = hold.period if hold else None
+    tx = settlement.confirm_journey_completion(signer, step.booking_id, period, journey)
+    log.info("  COMPLETED %s with %d CO2 records -> tx %s", step.booking_id, len(step.rides), tx.tx_hash)
+    if hold and settlement.period(period).settled:
+        log.info("  SETTLED period %d on completion", period)
 
 
 def run(steps: list[BookingStep], interval: float, limit: int | None, stop: threading.Event,
@@ -178,6 +186,9 @@ def run(steps: list[BookingStep], interval: float, limit: int | None, stop: thre
     log.info("  Co2Registry        %s", co2.contract.address)
     signer = None
     if settlement:
+        if (settlement.contract.functions.co2Registry().call() != co2.contract.address
+                or co2.contract.functions.settlementRegistry().call() != settlement.contract.address):
+            raise SystemExit("Settlement and CO2 registries must be linked to each other")
         signer = Account.from_key(require_env("BOOKING_PLATFORM_KEY"))
         if signer.address != settlement.contract.functions.bookingPlatform().call():
             raise SystemExit("BOOKING_PLATFORM_KEY does not match the deployed booking platform")
